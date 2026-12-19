@@ -127,6 +127,9 @@ importers:
       dsh-plugin-repro:
         specifier: ^0.2.1
         version: link:../dsh-plugin-repro
+      dsh-plugin-scaffold-kit:
+        specifier: ^0.1.6
+        version: link:../dsh-plugin-scaffold-kit
 
   packages/dsh-plugin-ui-actions:
     dependencies:
