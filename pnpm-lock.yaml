@@ -51,7 +51,7 @@ importers:
   packages/dsh-isolated-env:
     dependencies:
       dsh-llm-mock:
-        specifier: ^0.2.14
+        specifier: ^0.2.15
         version: link:../dsh-llm-mock
 
   packages/dsh-llm-mock: {}
@@ -59,7 +59,7 @@ importers:
   packages/dsh-plugin-bench:
     dependencies:
       dsh-plugin-e2e:
-        specifier: ^0.2.14
+        specifier: ^0.2.15
         version: link:../dsh-plugin-e2e
 
   packages/dsh-plugin-compat: {}
@@ -67,22 +67,22 @@ importers:
   packages/dsh-plugin-diagnose:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-e2e:
     dependencies:
       dsh-isolated-env:
-        specifier: ^0.2.14
+        specifier: ^0.2.15
         version: link:../dsh-isolated-env
       dsh-llm-mock:
-        specifier: ^0.2.14
+        specifier: ^0.2.15
         version: link:../dsh-llm-mock
       dsh-plugin-ui-actions:
-        specifier: ^0.2.14
+        specifier: ^0.2.15
         version: link:../dsh-plugin-ui-actions
       dsh-session-assert:
-        specifier: ^0.1.5
+        specifier: ^0.2.1
         version: link:../dsh-session-assert
       playwright-core:
         specifier: ^1.49.0
@@ -93,19 +93,19 @@ importers:
   packages/dsh-plugin-publish-check:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-repro:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.12
+        specifier: ^0.2.14
         version: link:../dsh-plugin-compat
 
   packages/dsh-plugin-scaffold-kit:
     dependencies:
       dsh-plugin-gate-kit:
-        specifier: ^0.1.5
+        specifier: ^0.1.6
         version: link:../dsh-plugin-gate-kit
 
   packages/dsh-plugin-testkit: {}
@@ -113,19 +113,19 @@ importers:
   packages/dsh-plugin-toolchain:
     dependencies:
       dsh-plugin-compat:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-plugin-compat
       dsh-plugin-diagnose:
-        specifier: ^0.2.13
+        specifier: ^0.2.14
         version: link:../dsh-plugin-diagnose
       dsh-plugin-gate-kit:
-        specifier: ^0.1.5
+        specifier: ^0.1.6
         version: link:../dsh-plugin-gate-kit
       dsh-plugin-publish-check:
-        specifier: ^0.2.0
+        specifier: ^0.2.1
         version: link:../dsh-plugin-publish-check
       dsh-plugin-repro:
-        specifier: ^0.1.5
+        specifier: ^0.2.1
         version: link:../dsh-plugin-repro
 
   packages/dsh-plugin-ui-actions:

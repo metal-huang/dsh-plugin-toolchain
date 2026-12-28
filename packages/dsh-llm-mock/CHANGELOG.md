@@ -1,5 +1,11 @@
 # dsh-llm-mock
 
+## 0.2.15
+
+### Patch Changes
+
+- 6342b26: Enforce single English root `README.md` per npm package (moving Chinese translations to `docs/zh-CN/`), populate `author`, `homepage`, and `bugs` metadata across all 14 packages, and upgrade `dsh-plugin-publish-check` to reject secondary root READMEs and warn on missing `author` / `README.md`.
+
 ## 0.2.14
 
 No changes in this release.

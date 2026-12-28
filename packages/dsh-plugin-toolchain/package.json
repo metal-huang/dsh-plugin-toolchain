@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-toolchain",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "license": "MIT",
   "author": {
@@ -39,11 +39,11 @@
     }
   },
   "dependencies": {
-    "dsh-plugin-compat": "^0.2.13",
-    "dsh-plugin-diagnose": "^0.2.13",
-    "dsh-plugin-gate-kit": "^0.1.5",
-    "dsh-plugin-publish-check": "^0.2.0",
-    "dsh-plugin-repro": "^0.1.5"
+    "dsh-plugin-compat": "^0.2.14",
+    "dsh-plugin-diagnose": "^0.2.14",
+    "dsh-plugin-gate-kit": "^0.1.6",
+    "dsh-plugin-publish-check": "^0.2.1",
+    "dsh-plugin-repro": "^0.2.1"
   },
   "files": [
     "README.md",

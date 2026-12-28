@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-e2e",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "private": false,
   "license": "MIT",
   "author": {
@@ -67,10 +67,10 @@
     "publish:dry": "npm publish --dry-run"
   },
   "dependencies": {
-    "dsh-isolated-env": "^0.2.14",
-    "dsh-llm-mock": "^0.2.14",
-    "dsh-plugin-ui-actions": "^0.2.14",
-    "dsh-session-assert": "^0.1.5",
+    "dsh-isolated-env": "^0.2.15",
+    "dsh-llm-mock": "^0.2.15",
+    "dsh-plugin-ui-actions": "^0.2.15",
+    "dsh-session-assert": "^0.2.1",
     "playwright-core": "^1.49.0"
   },
   "engines": {
