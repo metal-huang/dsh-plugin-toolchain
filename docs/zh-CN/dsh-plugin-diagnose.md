@@ -1,6 +1,6 @@
 # dsh-plugin-diagnose
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-diagnose/README.md) | 简体中文
 
 回答「我的 DSH 插件装了，为什么界面上没有」：版本感知 + 文件级检查（依赖声明、安装/悬空链接、`dsh.bundle`、patch 文件、`client.js`），可选接官方 `--dump-config` 补充警告。检查逻辑来自 [`dsh-plugin-compat`](https://www.npmjs.com/package/dsh-plugin-compat)。
 

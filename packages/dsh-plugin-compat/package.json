@@ -3,6 +3,10 @@
   "version": "0.2.13",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "engines": {
     "dsh": ">=0.2.2-rc.5",
@@ -33,12 +37,16 @@
     "bin/",
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-compat"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

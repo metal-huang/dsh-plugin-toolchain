@@ -1,10 +1,10 @@
 # dsh-plugin-e2e
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-e2e.md)
 
 Plugin-agnostic end-to-end testing for DSH plugins. One engine orchestrates **isolated `dsh web` + scripted mock model + Playwright browser + perception**; your plugin repo only supplies an `e2e.config.mjs` and a spec.
 
-> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
+> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
 | Stage | Packages |
 |---|---|

@@ -3,6 +3,10 @@
   "version": "0.1.5",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Lightweight harness to unit-test a DSH plugin's client half: evaluate client.js in a sandbox with a fake window.__ModuleLoader__ + React stub, capture slot registrations, and assert.",
   "keywords": [
@@ -20,12 +24,16 @@
   "files": [
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-testkit"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

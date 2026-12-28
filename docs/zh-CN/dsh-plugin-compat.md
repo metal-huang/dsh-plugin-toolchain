@@ -1,6 +1,6 @@
 # dsh-plugin-compat
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-compat/README.md) | 简体中文
 
 只回答一个问题——**当前这套 DSH 能不能跑这套工具？**——外加版本探测、能力指纹、profile/插件文件检查这些别的工具可以直接复用的能力。
 

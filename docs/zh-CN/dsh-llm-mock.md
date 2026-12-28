@@ -1,6 +1,6 @@
 # dsh-llm-mock
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-llm-mock/README.md) | 简体中文
 
 一个自带、**OpenAI 兼容、可脚本化**的 mock LLM 服务，用于 DSH 插件的开发、测试与 CI。不依赖 DSH 源码树、不需要真实 API key——你拿到的是确定性的、按序列切换的回复，而不是真模型。
 

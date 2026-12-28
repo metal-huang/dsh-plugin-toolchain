@@ -1,10 +1,10 @@
 # dsh-plugin-compat
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-compat.md)
 
 Answer one question — **can the current DSH installation run these tools?** — plus the reusable version-detection, capability-fingerprint and profile/plugin file checks that other tools build on.
 
-> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
+> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
 | Stage | Packages |
 |---|---|

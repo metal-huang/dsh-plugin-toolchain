@@ -1,10 +1,10 @@
 # dsh-plugin-gate-kit
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-gate-kit.md)
 
 Minimum gate bootstrap for a DSH plugin repo: a **cross-OS native-package preflight** (the classic "`node_modules` was installed by another OS" trap) plus `init` to drop a `gate/preflight.mjs` into your repo.
 
-> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
+> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
 | Stage | Packages |
 |---|---|

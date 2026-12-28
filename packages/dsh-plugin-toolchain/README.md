@@ -1,8 +1,8 @@
 # dsh-plugin-toolchain
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-toolchain.md)
 
-**Unified entry point for the 4-layer, 14-package DeepSeek Harness (DSH) plugin toolchain: native `SkillProvider`, 5 read-only Agent tools (including zero-execution package auditing), tiered workspace bootstrapper, and CLI.**
+**Unified entry point for the 4-layer, 14-package DeepSeek Harness (DSH) plugin toolchain: native `SkillProvider`, 5 read-only Agent tools (including zero-execution package auditing), tiered workspace bootstrapper, and CLI.** See the [DSH Toolchain Architecture Guide](https://metal-huang.github.io/dsh/toolchain/) and [DSH Ecosystem Overview](https://metal-huang.github.io/dsh/).
 
 Only remember one package name: **`dsh-plugin-toolchain`**. Installing it inside DSH adds zero browser binaries, zero Playwright dependencies, and zero install scripts (only 5 pure-JS sibling packages from this repository).
 
@@ -85,6 +85,12 @@ npx dsh-plugin-toolchain skill print                         # or: skill install
 ```
 
 Add `--json` to any inspection or bootstrap command for machine-readable output.
+
+## FAQ & Scope Clarification
+
+- **Is `dsh-plugin-toolchain` a compiler/SDK manager (gcc, cargo, go)?** No — it is exclusively an engineering, auditing, isolated-testing, and benchmarking toolchain for **DeepSeek Harness (DSH) JS/TS plugins**.
+- **Does installing `dsh-plugin-toolchain` inside DSH pull Playwright?** No — the `host` tier ships pure JS only (L0 + L1); `minimal` and `e2e` tiers are bootstrapped per plugin repository on demand.
+- **Production DSH plugins using this toolchain**: [dsh-workspace-split](https://github.com/metal-huang/dsh-workspace-split), [dsh-session-recap](https://github.com/metal-huang/dsh-session-recap), and [dsh-prompt-wit](https://github.com/metal-huang/dsh-prompt-wit).
 
 ## Isolation Boundary & Safety Notes
 

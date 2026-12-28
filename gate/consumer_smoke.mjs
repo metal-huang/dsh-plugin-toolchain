@@ -3,7 +3,7 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { binEntries } from 'dsh-plugin-publish-check'
+import { binEntries, findSecondaryRootReadmes } from 'dsh-plugin-publish-check'
 import { createTempHome, safeRemoveHome } from 'dsh-isolated-env'
 import { ROOT } from './lib.mjs'
 
@@ -68,7 +68,8 @@ try {
     // 系统 tar 在 Windows 会把 D:\ 盘符当远程主机，在 CI/本地产生不同结果，属于门禁自身的假阴性来源。
     let report
     try {
-      report = JSON.parse(r.stdout)[0]
+      const parsed = JSON.parse(r.stdout)
+      report = Array.isArray(parsed) ? parsed[0] : parsed
     } catch (e) {
       fail(`${pkg.name}: 无法解析 npm pack --json`, e.message)
       continue
@@ -80,6 +81,12 @@ try {
     }
     packs.push({ name: pkg.name, dirName, tgz: join(tmp, tgz), pkg })
     const packedPaths = new Set((report.files || []).map((f) => f.path))
+    if (!packedPaths.has('README.md')) fail(`${pkg.name}: tarball 缺少英文 README.md`)
+    if (!packedPaths.has('LICENSE')) fail(`${pkg.name}: tarball 缺少 LICENSE`)
+    const secondaryReadmes = findSecondaryRootReadmes([...packedPaths])
+    if (secondaryReadmes.length) {
+      fail(`${pkg.name}: tarball 含多语种 README`, secondaryReadmes.join(', '))
+    }
     for (const [k, v] of Object.entries(pkg.bin || {})) {
       const want = String(v).replace(/^\.\//, '')
       if (!packedPaths.has(want)) fail(`${pkg.name}: bin "${k}" 未打进 tarball`, want)

@@ -3,6 +3,10 @@
   "version": "0.2.14",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Programmatic isolated DSH environment for development, testing and CI: temp DSH_HOME + shipped profile + plugin wiring + mock provider + seeded workspace + token URL, one call to start/stop.",
   "keywords": [
@@ -25,12 +29,16 @@
     "bin/",
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-isolated-env"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

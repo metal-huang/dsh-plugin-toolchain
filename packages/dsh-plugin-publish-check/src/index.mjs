@@ -29,6 +29,21 @@ const readJson = (p) => {
 }
 const ARTICLE_EXT = /\.(js|mjs|cjs|json|d\.ts|ts)$/
 const JS_BIN_EXT = /\.(js|mjs|cjs)$/
+const PRIMARY_README_RE = /^readme(\.(md|markdown|txt))?$/i
+const SECONDARY_README_RE = /^readme\..+\.(md|markdown|txt)$/i
+
+/** 返回顶层文件名列表中的多语种/副 README（如 README.zh-CN.md），避免 npm 误选非英文 README。 */
+export function findSecondaryRootReadmes(names) {
+  return (names || [])
+    .map((p) => String(p).replace(/^\.\//, '').replace(/\\/g, '/'))
+    .filter((p) => !p.includes('/') && SECONDARY_README_RE.test(p))
+}
+
+function hasPrimaryRootReadme(names) {
+  return (names || [])
+    .map((p) => String(p).replace(/^\.\//, '').replace(/\\/g, '/'))
+    .some((p) => !p.includes('/') && PRIMARY_README_RE.test(p))
+}
 
 /** 返回 bin 的 [命令名, 相对路径]；兼容字符串与对象两种 package.json 写法。 */
 export function binEntries(pkg) {
@@ -169,6 +184,37 @@ function checkMetadata(dir, pkg, add) {
   } else add('warn', 'repository', '缺失', '补 repository 与 directory')
   if (pkg.description) add('ok', 'description')
   else add('warn', 'description', '缺失')
+  const authorName =
+    typeof pkg.author === 'string'
+      ? pkg.author.trim()
+      : pkg.author && typeof pkg.author === 'object' && typeof pkg.author.name === 'string'
+        ? pkg.author.name.trim()
+        : ''
+  if (authorName) add('ok', 'author', authorName)
+  else add('warn', 'author', '缺失', '补 author 字段（否则 npm 展示 Author: null）')
+}
+
+function checkReadmeSurface(dir, add) {
+  let rootFiles = []
+  try {
+    rootFiles = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+  } catch {}
+  const secondary = findSecondaryRootReadmes(rootFiles)
+  if (secondary.length) {
+    add(
+      'error',
+      '包根目录含多语种 README',
+      secondary.join(', '),
+      '仅保留英文 README.md，将译文移至仓库 docs/（避免 npm 选错默认 README）',
+    )
+  }
+  if (hasPrimaryRootReadme(rootFiles)) {
+    add('ok', 'README.md', 'exists')
+  } else {
+    add('warn', 'README.md', '缺失', '在包根目录补英文 README.md（否则 npm 页面显示空白）')
+  }
 }
 
 function checkFilesField(dir, pkg, add) {
@@ -242,9 +288,10 @@ function runPackDryRun(dir, targets, add) {
   let n = 0
   let packed = []
   try {
-    const arr = JSON.parse(r.stdout)
-    n = arr[0]?.files?.length ?? 0
-    packed = (arr[0]?.files || []).map((f) => f.path)
+    const parsed = JSON.parse(r.stdout)
+    const entry = Array.isArray(parsed) ? parsed[0] : parsed
+    n = entry?.files?.length ?? 0
+    packed = (entry?.files || []).map((f) => f.path)
   } catch {}
   add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
   const missing = entriesMissingFromTarball(targets, packed, dir)
@@ -259,6 +306,15 @@ function runPackDryRun(dir, targets, add) {
     }
   } else {
     add('ok', 'tarball 含入口文件', 'exports/bin/main/types 均被打包')
+  }
+  const packedSecondary = findSecondaryRootReadmes(packed)
+  if (packedSecondary.length) {
+    add(
+      'error',
+      'tarball 含多语种 README',
+      packedSecondary.join(', '),
+      '从 files 移除非英文 README，仅保留根 README.md',
+    )
   }
   return packed
 }
@@ -354,6 +410,7 @@ export function checkPublish(
   }
 
   checkMetadata(dir, pkg, add)
+  checkReadmeSurface(dir, add)
   const targets = collectEntryTargets(pkg)
   for (const [label, rel] of targets) {
     if (String(rel).includes('*')) {

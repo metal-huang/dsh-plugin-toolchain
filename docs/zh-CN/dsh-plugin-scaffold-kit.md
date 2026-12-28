@@ -1,6 +1,6 @@
 # dsh-plugin-scaffold-kit
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-scaffold-kit/README.md) | 简体中文
 
 一条命令生成新的 **DSH UI 插件**仓库骨架：bundle 清单、`cordis.patch.yml`、Host/Client 两半、构建脚本、最小 e2e 配置、门禁 preflight——结构对齐官方 `decoration` 模板。
 

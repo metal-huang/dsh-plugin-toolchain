@@ -1,6 +1,6 @@
 # dsh-plugin-gate-kit
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-gate-kit/README.md) | 简体中文
 
 DSH 插件仓库的**最小门禁引导**：跨 OS 原生包 **preflight**（「`node_modules` 被另一个系统装过」这个经典坑）+ `init` 把 `gate/preflight.mjs` 铺进仓库。
 

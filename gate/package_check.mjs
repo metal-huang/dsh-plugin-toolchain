@@ -2,7 +2,7 @@
 // 与 consumer_smoke 分工：这里做零网络的静态不变量；consumer_smoke 做真实安装与执行。
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { checkPublish } from 'dsh-plugin-publish-check'
+import { checkPublish, findSecondaryRootReadmes } from 'dsh-plugin-publish-check'
 import { ROOT } from './lib.mjs'
 
 const PKG_ROOT = join(ROOT, 'packages')
@@ -42,6 +42,16 @@ function checkIdentity(pkg, name) {
   }
   if (pkg.publishConfig?.access !== 'public') fail(name, 'publishConfig.access 必须为 public')
   if (!pkg.engines?.node) fail(name, '缺 engines.node（zstd/OIDC 均有 Node 下限）')
+  const authorName =
+    typeof pkg.author === 'string' ? pkg.author.trim() : String(pkg.author?.name || '').trim()
+  if (!authorName) fail(name, '缺 author 字段（npm 会展示 Author: null）')
+  if (typeof pkg.homepage !== 'string' || !/^https:\/\//.test(pkg.homepage)) {
+    fail(name, '缺 https:// homepage 字段')
+  }
+  const bugsUrl = typeof pkg.bugs === 'string' ? pkg.bugs : pkg.bugs?.url
+  if (typeof bugsUrl !== 'string' || !/^https:\/\//.test(bugsUrl)) {
+    fail(name, '缺 https:// bugs.url 字段')
+  }
 }
 
 function checkConsumerContract(pkg, name) {
@@ -60,11 +70,19 @@ function checkRepoContract(dirName, pkg) {
   const expectedDir = `packages/${dirName}`
   if (pkg.repository?.directory !== expectedDir)
     fail(name, `repository.directory 应为 ${expectedDir}`)
-  if (
-    existsSync(join(PKG_ROOT, dirName, 'README.zh-CN.md')) &&
-    !pkg.files?.includes('README.zh-CN.md')
-  ) {
-    fail(name, '存在 README.zh-CN.md 但未列入 files，中文版不会进入 npm 包')
+  const pkgDir = join(PKG_ROOT, dirName)
+  if (!existsSync(join(pkgDir, 'README.md')) || !pkg.files?.includes('README.md')) {
+    fail(name, '包目录必须包含英文 README.md 并列入 files')
+  }
+  if (!existsSync(join(pkgDir, 'LICENSE')) || !pkg.files?.includes('LICENSE')) {
+    fail(name, '包目录必须包含 LICENSE 并列入 files')
+  }
+  const secondaryInFiles = findSecondaryRootReadmes(pkg.files || [])
+  if (secondaryInFiles.length) {
+    fail(
+      name,
+      `files 严禁包含多语种 README（${secondaryInFiles.join(', ')}），译文须放仓库 docs/zh-CN/`,
+    )
   }
 }
 

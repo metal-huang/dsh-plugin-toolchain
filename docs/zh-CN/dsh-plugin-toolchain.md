@@ -1,6 +1,6 @@
 # dsh-plugin-toolchain
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-toolchain/README.md) | 简体中文
 
 **DeepSeek Harness（DSH）四层 14 包插件工具链的统一入口：原生 `SkillProvider`、5 个纯只读 Agent 工具（含零执行装前验货）、分档工作区引导器与轻量统一 CLI。**
 

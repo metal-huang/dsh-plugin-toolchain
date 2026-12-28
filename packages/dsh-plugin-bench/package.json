@@ -3,6 +3,10 @@
   "version": "0.2.0",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Benchmark a DSH plugin's per-turn impact: run an e2e config N times, report wall-clock latency stats (min/mean/p50/p95/max) and pass/fail, optionally compare against a baseline config.",
   "keywords": [
@@ -25,7 +29,7 @@
     "bin/",
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "dependencies": {
     "dsh-plugin-e2e": "^0.2.14"
@@ -34,6 +38,10 @@
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-bench"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

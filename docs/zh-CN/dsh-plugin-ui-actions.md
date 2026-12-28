@@ -1,6 +1,6 @@
 # dsh-plugin-ui-actions
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-ui-actions/README.md) | 简体中文
 
 驱动 DeepSeek Harness（DSH）Web UI 的**插件无关** Playwright 动作库：起浏览器、关首启引导弹窗、写 localStorage 开关、拦 POST 请求做 mock、键入草稿、点击/等待、量元素几何、像素金标准与 aria 金标准比对。
 

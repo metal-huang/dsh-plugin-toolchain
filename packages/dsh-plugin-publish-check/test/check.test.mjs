@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkPublish, entriesMissingFromTarball } from '../src/index.mjs'
@@ -88,10 +88,12 @@ test('bin 路径带 ./ 前缀降级为 warn（现代 npm 会自动规范化，�
   assert.match(c.fix, /现代 npm 会自动规范化/)
 })
 
-test('files 中以 ! 开头的排除模式不误报文件不存在', () => {
+test('files 中以 ! 开头的排除模式不误报文件不存在', (t) => {
   const d = mkdtempSync(join(tmpdir(), 'pc-neg-files-'))
+  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 3 }))
   mkdirSync(join(d, 'dist'))
   writeFileSync(join(d, 'dist', 'index.js'), 'export const ok = 1\n')
+  writeFileSync(join(d, 'README.md'), '# x-neg-files\n')
   writeFileSync(
     join(d, 'package.json'),
     JSON.stringify({
@@ -99,9 +101,10 @@ test('files 中以 ! 开头的排除模式不误报文件不存在', () => {
       version: '0.1.0',
       license: 'MIT',
       description: 'test',
+      author: { name: 'metal-huang' },
       repository: { type: 'git', url: 'https://github.com/a/b' },
       exports: { '.': './dist/index.js' },
-      files: ['dist/', '!**/*.map', '!docs/demo.md', '!examples/demo/node_modules'],
+      files: ['README.md', 'dist/', '!**/*.map', '!docs/demo.md', '!examples/demo/node_modules'],
     }),
   )
   const r = checkPublish(d)
@@ -209,4 +212,50 @@ test('只声明 dsh.client、无 exports["./client"] 时回退根 client.js', ()
   const r = checkPublish(d)
   assert.deepEqual(r.errors, [])
   assert.ok(r.checks.some((c) => c.status === 'ok' && c.name === 'client 产物 client.js'))
+})
+
+test('包根目录存在多语种 README.zh-CN.md 时直接报错（含 --pack 校验）', (t) => {
+  const d = mkdtempSync(join(tmpdir(), 'pc-readme-zh-'))
+  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 3 }))
+  writeFileSync(join(d, 'index.js'), 'export const ok = 1\n')
+  writeFileSync(join(d, 'README.md'), '# English README\n')
+  writeFileSync(join(d, 'README.zh-CN.md'), '# 中文 README\n')
+  writeFileSync(
+    join(d, 'package.json'),
+    JSON.stringify({
+      name: 'x-readme-zh',
+      version: '0.1.0',
+      license: 'MIT',
+      description: 'test',
+      author: { name: 'metal-huang' },
+      repository: { type: 'git', url: 'https://github.com/a/b' },
+      exports: { '.': './index.js' },
+      files: ['index.js', 'README.md', 'README.zh-CN.md'],
+    }),
+  )
+  const r = checkPublish(d, { pack: true })
+  assert.ok(r.errors.includes('包根目录含多语种 README'))
+  assert.ok(r.errors.includes('tarball 含多语种 README'))
+})
+
+test('缺 README.md 与 author 时发出 warn', (t) => {
+  const d = mkdtempSync(join(tmpdir(), 'pc-meta-warn-'))
+  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 3 }))
+  writeFileSync(join(d, 'index.js'), 'export const ok = 1\n')
+  writeFileSync(
+    join(d, 'package.json'),
+    JSON.stringify({
+      name: 'x-meta-warn',
+      version: '0.1.0',
+      license: 'MIT',
+      description: 'test',
+      repository: { type: 'git', url: 'https://github.com/a/b' },
+      exports: { '.': './index.js' },
+      files: ['index.js'],
+    }),
+  )
+  const r = checkPublish(d)
+  assert.deepEqual(r.errors, [])
+  assert.ok(r.warnings.includes('author'))
+  assert.ok(r.warnings.includes('README.md'))
 })

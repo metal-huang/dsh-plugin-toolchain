@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Unified DeepSeek Harness (DSH) plugin entry: native SkillProvider, 5 read-only Agent tools (including zero-execution package audit), tiered workspace bootstrapper, and lightweight CLI for the 14-package DSH plugin toolchain.",
   "keywords": [
@@ -43,7 +47,6 @@
   },
   "files": [
     "README.md",
-    "README.zh-CN.md",
     "LICENSE",
     "cordis.patch.yml",
     "icon.svg",
@@ -57,6 +60,10 @@
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-toolchain"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

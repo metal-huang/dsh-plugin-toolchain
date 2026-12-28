@@ -1,6 +1,6 @@
 # dsh-plugin-repro
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-repro/README.md) | 简体中文
 
 为 DSH 插件 bug 报告收集一份**复现包**——版本、环境（脱敏）、插件 `package.json`、profile 诊断、可选 e2e 日志——装进一个文件夹，直接附到 issue。
 

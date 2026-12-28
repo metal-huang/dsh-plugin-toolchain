@@ -1,6 +1,6 @@
 # dsh-isolated-env
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-isolated-env/README.md) | 简体中文
 
 一次函数调用起一个**用完即弃、完全隔离的 DSH 环境**：临时 `DSH_HOME` + 从 shipped `web` 模板生成的 profile + 接线你的插件 + 让输入框可用的 mock 模型 + seed 好的默认工作区 + 一个正在跑的 `dsh web` 的 token URL。
 

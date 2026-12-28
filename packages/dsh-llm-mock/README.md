@@ -1,10 +1,10 @@
 # dsh-llm-mock
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-llm-mock.md)
 
 A self-contained, **OpenAI-compatible, scriptable mock LLM server** for DSH plugin development, testing and CI. No DSH source tree, no real API key — you get deterministic, sequenced replies instead of a real model.
 
-> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
+> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
 | Stage | Packages |
 |---|---|

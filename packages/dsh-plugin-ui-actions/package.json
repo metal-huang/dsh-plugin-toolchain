@@ -3,6 +3,10 @@
   "version": "0.2.14",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "DSH UI automation kit (Playwright): launch, dismiss onboarding, set localStorage switches, mock POST, type draft, click/attr/waitFor, geometry, screenshot/golden pixel, aria snapshot — plugin-agnostic helpers for DSH UI testing.",
   "keywords": [
@@ -20,7 +24,7 @@
   "files": [
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "dependencies": {
     "playwright-core": "^1.49.0",
@@ -31,6 +35,10 @@
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-ui-actions"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

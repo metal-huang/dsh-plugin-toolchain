@@ -1,6 +1,6 @@
 # dsh-plugin-testkit
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-testkit/README.md) | 简体中文
 
 不开 DSH 也能单测插件的**客户端半侧**：把插件的 `client.js` 放进 `node:vm` 沙箱，配一个假的 `window.__ModuleLoader__` 和 React 桩执行，然后对它注册的 slot 做断言。
 

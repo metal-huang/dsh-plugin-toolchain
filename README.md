@@ -1,8 +1,8 @@
 # dsh-plugin-toolchain
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](./docs/README.zh-CN.md)
 
-**A 4-layer, 14-package engineering, pre-install security auditing, state-isolated testing, and paired A/B benchmarking toolchain for DeepSeek Harness (DSH) plugins.**
+**A 4-layer, 14-package engineering, pre-install security auditing, state-isolated testing, and paired A/B benchmarking toolchain for DeepSeek Harness (DSH) plugins.** See the [DSH Toolchain Architecture Guide](https://metal-huang.github.io/dsh/toolchain/) and the [DeepSeek Harness Open-Source Ecosystem](https://metal-huang.github.io/dsh/) for full layer breakdowns and production plugin references.
 
 You only need to remember one package name: **`dsh-plugin-toolchain`**. It acts as the ultra-light pure-JS entry inside DSH (native `SkillProvider` + 5 read-only Agent tools + CLI, zero browser or native build dependencies) and bootstraps heavier testing tiers (`minimal` / `e2e`) into plugin repositories on demand.
 
@@ -145,6 +145,23 @@ pnpm run publish:packages  # real publish, dependency order, stops on first fail
 ```
 
 **What `e2e:smoke` proves:** it uses this repo's `scaffold-kit` to generate a temporary plugin, then drives a real isolated DSH and browser with this repo's own E2E/mock tools. This is a **toolchain self-check**, not a product self-test of this repository's published packages.
+
+## Production DSH Plugins Built & Verified with This Toolchain
+
+- **[dsh-workspace-split](https://github.com/metal-huang/dsh-workspace-split)** (`@metal-huang/dsh-workspace-split`) — split-pane workspace file browser, code editor, diff viewer, and terminal panel for DSH Web.
+- **[dsh-session-recap](https://github.com/metal-huang/dsh-session-recap)** (`dsh-session-recap`) — cross-session digest, timeline, and resume context relay for DSH.
+- **[dsh-prompt-wit](https://github.com/metal-huang/dsh-prompt-wit)** (`dsh-prompt-wit`) — context-aware prompt completion and disambiguation inside the DSH composer.
+
+## FAQ & Scope Clarification
+
+- **Is `dsh-plugin-toolchain` a local C/C++/Rust/Go compiler or SDK manager?**
+  No. Despite the word "toolchain", this repository is exclusively for developing, auditing, testing, and benchmarking **DeepSeek Harness (DSH) JavaScript/TypeScript plugins** (Node >= 22.15.0).
+- **Does `dsh plugin add dsh-plugin-toolchain` install Playwright or a browser?**
+  No. The `host` tier installs only `dsh-plugin-toolchain` plus its 5 pure-JS L1 sibling packages — zero browser downloads, zero Playwright binaries, and zero install scripts. Browser E2E (`e2e` tier) is strictly opt-in per plugin repository.
+- **Can I inspect a third-party DSH plugin before installing it?**
+  Yes. Run `npx dsh-plugin-toolchain audit <npm-package-spec> --deps-tree` (or invoke the `dsh_toolchain_audit_package` tool inside DSH) to unpack and inspect tarballs in pure Node without executing any lifecycle scripts.
+- **Is `dsh-isolated-env` an OS security sandbox?**
+  No. It provides software state isolation (`DSH_HOME`, profiles, workspaces, and ports) so automated tests never touch real `~/.dsh`. Combine static `audit` with Windows Sandbox or a disposable cloud VM when running untrusted plugins dynamically.
 
 ## Isolation Boundary & Safety
 

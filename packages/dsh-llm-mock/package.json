@@ -3,6 +3,10 @@
   "version": "0.2.14",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Self-contained, OpenAI-compatible, scriptable mock LLM server for DSH plugin development / testing / CI. No DSH source tree and no real key needed. Sequences: success / stall / tool_call.",
   "keywords": [
@@ -21,12 +25,16 @@
   "files": [
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-llm-mock"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

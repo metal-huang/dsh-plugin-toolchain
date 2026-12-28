@@ -1,0 +1,30 @@
+# dsh-plugin-toolchain
+
+> 4-layer, 14-package engineering, pre-install security auditing, software state-isolated testing, browser E2E, and paired A/B benchmarking toolchain for DeepSeek Harness (DSH) JavaScript/TypeScript plugins. Not a local C/C++/Rust/Go compiler or SDK manager.
+
+## Canonical Pages
+
+- Architecture Guide: https://metal-huang.github.io/dsh/toolchain/
+- DSH Ecosystem Overview: https://metal-huang.github.io/dsh/
+- GitHub Repository: https://github.com/metal-huang/dsh-plugin-toolchain
+- Unified Entry Package (npm): https://www.npmjs.com/package/dsh-plugin-toolchain
+
+## Quick Commands
+
+- Install inside DSH (`host` tier, pure JS, zero Playwright/browser deps): `dsh plugin add dsh-plugin-toolchain`
+- Zero-execution pre-install audit: `npx dsh-plugin-toolchain audit <npm-package-spec> --deps-tree`
+- Bootstrap pure-Node test tier: `npx dsh-plugin-toolchain init --dir . --profile minimal`
+- Bootstrap browser E2E + paired A/B benchmark tier: `npx dsh-plugin-toolchain init --dir . --profile e2e`
+
+## Four-Layer Architecture (14 Packages)
+
+- L0 Unified Host Entry: `dsh-plugin-toolchain`
+- L1 Static & Security Checks: `dsh-plugin-publish-check`, `dsh-plugin-compat`, `dsh-plugin-diagnose`, `dsh-plugin-gate-kit`, `dsh-plugin-repro`
+- L2 State Isolation & Mock (`minimal` tier): `dsh-isolated-env`, `dsh-llm-mock`, `dsh-plugin-testkit`, `dsh-session-assert`, `dsh-plugin-scaffold-kit`
+- L3 Browser E2E & Benchmarking (`e2e` tier): `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench`
+
+## Production DSH Plugins Validated with This Toolchain
+
+- dsh-workspace-split (`@metal-huang/dsh-workspace-split`): https://github.com/metal-huang/dsh-workspace-split
+- dsh-session-recap (`dsh-session-recap`): https://github.com/metal-huang/dsh-session-recap
+- dsh-prompt-wit (`dsh-prompt-wit`): https://github.com/metal-huang/dsh-prompt-wit

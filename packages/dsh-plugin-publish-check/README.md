@@ -1,10 +1,10 @@
 # dsh-plugin-publish-check
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-publish-check.md)
 
 Publish-readiness check for a plugin package: metadata, entry targets that actually exist, and — with `--pack` — whether those entry targets really make it into the tarball.
 
-> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
+> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
 | Stage | Packages |
 |---|---|
@@ -112,6 +112,8 @@ const r = checkPublish('packages/my-plugin', { pack: true })
 | `license` | ok if the `license` field exists **or** a `LICENSE` / `LICENSE.md` / `LICENSE.txt` file exists; warn otherwise |
 | `repository` | warn if missing; **warn if it still looks like a placeholder** (`<…>`, `your-org`, `example.com`) |
 | `description` | warn if missing |
+| `author` | warn if missing (`Author: null` on npm) |
+| `README.md` surface | warn if root `README.md` is missing; **error** if any secondary root README (e.g. `README.zh-CN.md`) coexists in the package root or packed tarball (move translations to repo `docs/`) |
 
 ### Entry targets actually exist
 

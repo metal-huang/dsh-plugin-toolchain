@@ -3,6 +3,10 @@
   "version": "0.1.5",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Collect a reproducible bundle for DSH plugin bug reports: versions (node/platform/DSH), env (no secrets), plugin package.json, doctor file-checks for a profile, and optional e2e artifacts.",
   "keywords": [
@@ -25,7 +29,7 @@
     "bin/",
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test test/redact.test.mjs"
@@ -37,6 +41,10 @@
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-plugin-repro"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

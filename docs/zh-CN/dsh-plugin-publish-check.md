@@ -1,6 +1,6 @@
 # dsh-plugin-publish-check
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-publish-check/README.md) | 简体中文
 
 插件包的发布体检：查元数据、查入口目标是否真实存在，并在 `--pack` 下查这些入口**是否真进了 tarball**。
 

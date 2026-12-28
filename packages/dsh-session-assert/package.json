@@ -3,6 +3,10 @@
   "version": "0.1.5",
   "private": false,
   "license": "MIT",
+  "author": {
+    "name": "metal-huang",
+    "url": "https://github.com/metal-huang"
+  },
   "type": "module",
   "description": "Thin wrapper over DSH session logs: decode multi-frame zstd (session.v4.jsonl.zstd) and expose simple assertions (turn/end, assistant, contains text) for developers and CI. Does not reimplement official session query; just decode + assert.",
   "keywords": [
@@ -25,7 +29,7 @@
     "bin/",
     "src/",
     "README.md",
-    "README.zh-CN.md"
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test test/session.test.mjs"
@@ -34,6 +38,10 @@
     "type": "git",
     "url": "git+https://github.com/metal-huang/dsh-plugin-toolchain.git",
     "directory": "packages/dsh-session-assert"
+  },
+  "homepage": "https://metal-huang.github.io/dsh/toolchain/",
+  "bugs": {
+    "url": "https://github.com/metal-huang/dsh-plugin-toolchain/issues"
   },
   "publishConfig": {
     "access": "public",

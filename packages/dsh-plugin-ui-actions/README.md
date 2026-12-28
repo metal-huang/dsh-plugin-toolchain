@@ -1,12 +1,12 @@
 # dsh-plugin-ui-actions
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-ui-actions.md)
 
 Plugin-agnostic Playwright actions for driving the DeepSeek Harness (DSH) web UI in tests: launch a browser, get past the onboarding dialog, flip localStorage settings, mock a POST, type a draft, click/wait, measure element geometry, and compare pixel and ARIA goldens.
 
 This is a **pure library** — no `bin`, no CLI. Every action is `async` and takes a Playwright `page` as its **first argument**, except `launchBrowser`, which creates one.
 
-> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 13-package testing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugin authors.
+> Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
 | Stage | Packages |
 |---|---|

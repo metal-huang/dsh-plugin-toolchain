@@ -1,6 +1,6 @@
 # dsh-plugin-bench
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-bench/README.md) | 简体中文
 
 量「插件对一轮的代价」：把一个 `e2e` 配置跑 N 次，统计 **wall-clock 延迟**（min / mean / p50 / p95 / max）与通过率，可选与 baseline 配置做对比。
 

@@ -1,6 +1,6 @@
 # dsh-plugin-e2e
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-plugin-e2e/README.md) | 简体中文
 
 插件无关的 DSH 插件端到端测试。同一套引擎编排**隔离 `dsh web` + 脚本化 mock 模型 + Playwright 浏览器 + 感知**；你的插件仓库只需提供 `e2e.config.mjs` 和一个 spec。
 

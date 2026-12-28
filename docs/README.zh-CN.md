@@ -1,6 +1,6 @@
 # dsh-plugin-toolchain
 
-[English](./README.md) | 简体中文
+[English](../README.md) | 简体中文
 
 **面向 DeepSeek Harness（DSH）的四层 14 包插件工程工具链：覆盖装前离线安全验货、软件状态隔离测试、浏览器 E2E 与交替配对 A/B 基准。**
 
@@ -49,35 +49,35 @@ npx dsh-plugin-toolchain tiers
 
 | 包 | 做什么 |
 |---|---|
-| **[dsh-plugin-toolchain](./packages/dsh-plugin-toolchain)** | 纯 JS 统一 DSH 插件入口（`dsh plugin add dsh-plugin-toolchain`）：原生 `SkillProvider`、5 个只读 Agent 工具、`minimal`/`e2e` 工作区引导器与统一 CLI。零重依赖。 |
+| **[dsh-plugin-toolchain](../packages/dsh-plugin-toolchain)** | 纯 JS 统一 DSH 插件入口（`dsh plugin add dsh-plugin-toolchain`）：原生 `SkillProvider`、5 个只读 Agent 工具、`minimal`/`e2e` 工作区引导器与统一 CLI。零重依赖。 |
 
 ### L1 — 静态与安全体检（随 `dsh-plugin-toolchain` 内置）
 
 | 包 | 做什么 |
 |---|---|
-| [dsh-plugin-publish-check](./packages/dsh-plugin-publish-check) | 发布契约体检、离线二进制魔数/脚本/安装钩子/`node_modules` 安全扫描、传递依赖安装钩子递归扫描与零执行 npm 包验货（`auditNpmPackage`）。 |
-| [dsh-plugin-compat](./packages/dsh-plugin-compat) | DSH 版本探测、能力指纹与可复用的 profile/插件文件检查。 |
-| [dsh-plugin-diagnose](./packages/dsh-plugin-diagnose) | 诊断“插件已安装但未生效”：依赖、链接、`dsh.bundle`、`cordis.patch.yml`、client 产物及 `--dump-config` 告警。 |
-| [dsh-plugin-gate-kit](./packages/dsh-plugin-gate-kit) | 跨 OS 原生 `node_modules` 预检与 `gate/preflight.mjs` 模板生成。 |
-| [dsh-plugin-repro](./packages/dsh-plugin-repro) | 收集脱敏 bug 复现包（版本、环境、manifest、诊断与可选 E2E 日志）。 |
+| [dsh-plugin-publish-check](../packages/dsh-plugin-publish-check) | 发布契约体检、离线二进制魔数/脚本/安装钩子/`node_modules` 安全扫描、传递依赖安装钩子递归扫描与零执行 npm 包验货（`auditNpmPackage`）。 |
+| [dsh-plugin-compat](../packages/dsh-plugin-compat) | DSH 版本探测、能力指纹与可复用的 profile/插件文件检查。 |
+| [dsh-plugin-diagnose](../packages/dsh-plugin-diagnose) | 诊断“插件已安装但未生效”：依赖、链接、`dsh.bundle`、`cordis.patch.yml`、client 产物及 `--dump-config` 告警。 |
+| [dsh-plugin-gate-kit](../packages/dsh-plugin-gate-kit) | 跨 OS 原生 `node_modules` 预检与 `gate/preflight.mjs` 模板生成。 |
+| [dsh-plugin-repro](../packages/dsh-plugin-repro) | 收集脱敏 bug 复现包（版本、环境、manifest、诊断与可选 E2E 日志）。 |
 
 ### L2 — 软件状态隔离与 Mock（`minimal` 档）
 
 | 包 | 做什么 |
 |---|---|
-| [dsh-isolated-env](./packages/dsh-isolated-env) | 编程式**软件状态隔离**：临时 `DSH_HOME`、shipped profile、插件接线、mock provider、预置工作区、全局并发闸门与 `safeRemoveHome` 清理（仅隔离配置/数据/端口，**非** OS 安全沙盒）。 |
-| [dsh-llm-mock](./packages/dsh-llm-mock) | 自包含、OpenAI 兼容的可脚本化 mock LLM 服务（`success` / `stall` / `tool_call`），无需 DSH 源码树或真实 key。 |
-| [dsh-plugin-testkit](./packages/dsh-plugin-testkit) | 无浏览器客户端半侧单测沙箱（模拟 `window.__ModuleLoader__` + React 桩），快速断言 slot 注册。 |
-| [dsh-session-assert](./packages/dsh-session-assert) | 多帧 zstd 会话日志解码与结构化断言（`turn/end`、`assistant`、`contains`）。 |
-| [dsh-plugin-scaffold-kit](./packages/dsh-plugin-scaffold-kit) | 生成新 DSH UI 插件仓库骨架：bundle 清单、`cordis.patch.yml`、host/client 两半、构建脚本、E2E 配置与 preflight 门禁。 |
+| [dsh-isolated-env](../packages/dsh-isolated-env) | 编程式**软件状态隔离**：临时 `DSH_HOME`、shipped profile、插件接线、mock provider、预置工作区、全局并发闸门与 `safeRemoveHome` 清理（仅隔离配置/数据/端口，**非** OS 安全沙盒）。 |
+| [dsh-llm-mock](../packages/dsh-llm-mock) | 自包含、OpenAI 兼容的可脚本化 mock LLM 服务（`success` / `stall` / `tool_call`），无需 DSH 源码树或真实 key。 |
+| [dsh-plugin-testkit](../packages/dsh-plugin-testkit) | 无浏览器客户端半侧单测沙箱（模拟 `window.__ModuleLoader__` + React 桩），快速断言 slot 注册。 |
+| [dsh-session-assert](../packages/dsh-session-assert) | 多帧 zstd 会话日志解码与结构化断言（`turn/end`、`assistant`、`contains`）。 |
+| [dsh-plugin-scaffold-kit](../packages/dsh-plugin-scaffold-kit) | 生成新 DSH UI 插件仓库骨架：bundle 清单、`cordis.patch.yml`、host/client 两半、构建脚本、E2E 配置与 preflight 门禁。 |
 
 ### L3 — 浏览器 E2E 与配对基准（`e2e` 档）
 
 | 包 | 做什么 |
 |---|---|
-| **[dsh-plugin-e2e](./packages/dsh-plugin-e2e)** | 多通道 E2E 运行器（`browser`、`http`、`stdio`、`desktop`）：隔离 `dsh web` + mock LLM + Playwright + 截图/trace/断言。 |
-| [dsh-plugin-ui-actions](./packages/dsh-plugin-ui-actions) | DSH Web UI 的 Playwright 动作库：去引导、草稿、几何测量、金标准像素与 aria 快照。 |
-| [dsh-plugin-bench](./packages/dsh-plugin-bench) | 每轮延迟基准测试（min / mean / trimmed mean / p50 / p95 / max / IQR），支持 `--interleaved` 交替配对 A/B 基线对比，抑制串行漂移噪声。 |
+| **[dsh-plugin-e2e](../packages/dsh-plugin-e2e)** | 多通道 E2E 运行器（`browser`、`http`、`stdio`、`desktop`）：隔离 `dsh web` + mock LLM + Playwright + 截图/trace/断言。 |
+| [dsh-plugin-ui-actions](../packages/dsh-plugin-ui-actions) | DSH Web UI 的 Playwright 动作库：去引导、草稿、几何测量、金标准像素与 aria 快照。 |
+| [dsh-plugin-bench](../packages/dsh-plugin-bench) | 每轮延迟基准测试（min / mean / trimmed mean / p50 / p95 / max / IQR），支持 `--interleaved` 交替配对 A/B 基线对比，抑制串行漂移噪声。 |
 
 ## 环境要求
 

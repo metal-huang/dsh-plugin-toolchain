@@ -1,6 +1,6 @@
 # dsh-session-assert
 
-[English](./README.md) | 简体中文
+[English](../../packages/dsh-session-assert/README.md) | 简体中文
 
 解码 DSH 会话日志并对它做断言：薄薄一层封装，读出多帧 zstd 日志、暴露解析后的事件，并回答 CI 真正关心的几个问题——这一轮结束了没、助手回了没、日志里有没有这段文本。它不重写官方 session 查询。
 

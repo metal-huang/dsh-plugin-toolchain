@@ -26,7 +26,7 @@ const SKIP_DIRS = new Set([
   '.gate',
 ])
 
-const extraFiles = ['AGENTS.md', 'README.md', 'README.zh-CN.md'].map((f) => join(ROOT, f))
+const extraFiles = ['AGENTS.md', 'README.md', 'SECURITY.md'].map((f) => join(ROOT, f))
 const scanRoots = [
   { dir: join(ROOT, 'docs') },
   { dir: join(ROOT, 'packages'), sub: /[\\/](skill|examples)[\\/]/ },
