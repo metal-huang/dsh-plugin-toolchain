@@ -153,8 +153,8 @@ pnpm run publish:packages  # real publish, dependency order, stops on first fail
 
 ## Production DSH Plugins Built & Verified with This Toolchain
 
-- **[dsh-workspace-split](https://github.com/metal-huang/dsh-workspace-split)** (`@metal-huang/dsh-workspace-split`) — split-pane workspace file browser, code editor, diff viewer, and terminal panel for DSH Web.
-- **[dsh-session-recap](https://github.com/metal-huang/dsh-session-recap)** (`dsh-session-recap`) — cross-session digest, timeline, and resume context relay for DSH.
+- **[dsh-workspace-split](https://github.com/metal-huang/dsh-workspace-split)** (`@metal-huang/dsh-workspace-split`) — resizable live multi-session split grid (up to 5x6 tiles) with full composer input, in-tile approvals, project pinning, and per-tile zoom persistence for DeepSeek Harness.
+- **[dsh-session-recap](https://github.com/metal-huang/dsh-session-recap)** (`dsh-session-recap`) — pure Node.js (zero Python) fork-aware session recaps mounted inside native SessionPanel, sidebar fork-tree nesting, and automatic branch naming for DeepSeek Harness.
 - **[dsh-prompt-wit](https://github.com/metal-huang/dsh-prompt-wit)** (`dsh-prompt-wit`) — context-aware prompt completion and disambiguation inside the DSH composer.
 
 ## FAQ & Scope Clarification
