@@ -17,6 +17,7 @@ import {
   buildFileChange,
   checkDestPackageConflict,
   checkHardlinkConflict,
+  checkTargetTypeConflict,
   findSymlinkInTargetTree,
   formatShellCommand,
   lstatOrNull,
@@ -59,6 +60,32 @@ function mergePackageJsonWithTier(rawPkgJson, profile) {
   }
 }
 
+function collectOneCreateFileConflict(targetDir, relPath, existing, force) {
+  if (relPath === 'package.json') return []
+  const out = []
+  if (findSymlinkInTargetTree(targetDir, relPath)) {
+    out.push({
+      path: relPath,
+      reason: 'Destination path traverses or targets a symbolic link (blocked even with --force)',
+      fatal: true,
+    })
+  }
+  const typeConflict = checkTargetTypeConflict(targetDir, relPath)
+  if (typeConflict) out.push(typeConflict)
+  const hardlinkConflict = checkHardlinkConflict(targetDir, relPath)
+  if (hardlinkConflict) out.push(hardlinkConflict)
+  if (
+    existing !== null &&
+    !existing.isSymbolicLink() &&
+    !typeConflict &&
+    !hardlinkConflict &&
+    !force
+  ) {
+    out.push({ path: relPath, reason: 'File already exists at destination' })
+  }
+  return out
+}
+
 function collectCreateFilesAndConflicts(targetDir, mergedFiles, force) {
   assertDestinationRootSafe(targetDir)
   const conflicts = checkDestPackageConflict(
@@ -70,27 +97,8 @@ function collectCreateFilesAndConflicts(targetDir, mergedFiles, force) {
   const files = []
 
   for (const [relPath, content] of Object.entries(mergedFiles)) {
-    const symHit = findSymlinkInTargetTree(targetDir, relPath)
-    if (symHit && relPath !== 'package.json') {
-      conflicts.push({
-        path: relPath,
-        reason: 'Destination path traverses or targets a symbolic link (blocked even with --force)',
-        fatal: true,
-      })
-    }
-    const hardlinkConflict =
-      relPath !== 'package.json' ? checkHardlinkConflict(targetDir, relPath) : null
-    if (hardlinkConflict) conflicts.push(hardlinkConflict)
     const existing = lstatOrNull(join(targetDir, relPath))
-    if (
-      existing !== null &&
-      !existing.isSymbolicLink() &&
-      !hardlinkConflict &&
-      !force &&
-      relPath !== 'package.json'
-    ) {
-      conflicts.push({ path: relPath, reason: 'File already exists at destination' })
-    }
+    conflicts.push(...collectOneCreateFileConflict(targetDir, relPath, existing, force))
     const operation = existing !== null && force ? 'merge' : 'create'
     writes.push({ path: relPath, operation, content })
     files.push(buildFileChange({ path: relPath, operation, content }))
@@ -167,7 +175,7 @@ export function planCreate({
   const { conflicts, writes, files } = collectCreateFilesAndConflicts(targetDir, mergedFiles, force)
 
   const nextSteps = [
-    `cd ${targetDir}`,
+    formatShellCommand(['cd', targetDir]),
     'pnpm install',
     'pnpm test',
     ...(rendered.hasClient ? ['pnpm run build'] : []),

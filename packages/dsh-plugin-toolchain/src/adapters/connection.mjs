@@ -12,12 +12,14 @@ export const CONNECTION_ROUTES = Object.freeze({
   verifyPlan: '/api/dsh-plugin-toolchain/verify-plan',
 })
 
+export const INTERNAL_KNOWN_WORKSPACE_ROOTS = Symbol('dsh.toolchain.knownWorkspaceRoots')
+
 const MAX_CONCURRENT_STATIC_OPS = 4
 
-const WIN_ABS_PATH_RE = /[A-Za-z]:[\\/][^"'`\r\n;()[\]{}:]+/g
-const UNC_PATH_RE = /\\\\[^"'`\r\n;()[\]{}:]+/g
+const WIN_ABS_PATH_RE = /[A-Za-z]:[\\/](?:[^"'`\r\n;[\]{}:\\/]+[\\/])*[^"'`\r\n;()[\]{}:\\/]+/g
+const UNC_PATH_RE = /\\\\(?:[^"'`\r\n;[\]{}:\\/]+[\\/])+[^"'`\r\n;()[\]{}:\\/]*/g
 const POSIX_ABS_PATH_RE =
-  /(^|[\s"'(\[:=])\/(?:[^\s/\r\n"'`;()[\]{}:][^/\r\n"'`;()[\]{}:]*\/)+[^/\r\n"'`;()[\]{}:]*/g
+  /(^|[\s"'(\[:=])\/(?:[^\s/\r\n"'`;[\]{}:][^/\r\n"'`;[\]{}:]*\/)+[^/\r\n"'`;()[\]{}:]*/g
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -123,10 +125,13 @@ export function registerConnectionRoutes(ctx, service) {
       return jsonResponse(data, 200)
     } catch (err) {
       const status = err?.name === 'AbortError' ? 499 : 400
-      const roots =
-        typeof service?.getKnownWorkspaceRoots === 'function'
-          ? service.getKnownWorkspaceRoots()
-          : []
+      let roots = []
+      try {
+        const readRoots = service?.[INTERNAL_KNOWN_WORKSPACE_ROOTS]
+        if (typeof readRoots === 'function') roots = readRoots() || []
+      } catch {
+        roots = []
+      }
       return jsonResponse(
         { ok: false, error: redactHostPaths(err?.message || String(err), roots) },
         status,

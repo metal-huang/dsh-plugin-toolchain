@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { INTERNAL_KNOWN_WORKSPACE_ROOTS, redactHostPaths } from '../adapters/connection.mjs'
 import { resolveExistingDshCli, runAsyncDsh } from '../async-proc.mjs'
 import { planTierBootstrap } from '../bootstrap.mjs'
 import { planCreate } from '../project/create.mjs'
@@ -165,21 +166,23 @@ function discoverProjectsUnderWorkspace(wsDir) {
     return projects
   }
   const addCandidate = (dir, relLabel) => {
-    const abs = resolve(dir)
-    const key = normalizePathForCompare(abs)
-    if (seen.has(key)) return
-    const info = readPkgBasic(abs, realWs)
-    if (!info) return
-    seen.add(key)
-    projects.push({
-      projectId: makeOpaqueId('proj', abs),
-      workspaceId: makeOpaqueId('ws', wsDir),
-      label: relLabel,
-      name: info.name,
-      version: info.version,
-      isDshBundle: info.isDshBundle,
-      _absDir: abs,
-    })
+    try {
+      const abs = resolve(dir)
+      const key = normalizePathForCompare(abs)
+      if (seen.has(key)) return
+      const info = readPkgBasic(abs, realWs)
+      if (!info) return
+      seen.add(key)
+      projects.push({
+        projectId: makeOpaqueId('proj', abs),
+        workspaceId: makeOpaqueId('ws', wsDir),
+        label: relLabel,
+        name: info.name,
+        version: info.version,
+        isDshBundle: info.isDshBundle,
+        _absDir: abs,
+      })
+    } catch {}
   }
 
   addCandidate(wsDir, '.')
@@ -187,10 +190,12 @@ function discoverProjectsUnderWorkspace(wsDir) {
   if (isContainedRealSubdir(realWs, packagesDir)) {
     try {
       for (const ent of readdirSync(packagesDir, { withFileTypes: true })) {
-        if (!ent.isDirectory() || ent.isSymbolicLink() || ent.name.startsWith('.')) continue
-        const child = join(packagesDir, ent.name)
-        if (!isContainedRealSubdir(realWs, child)) continue
-        addCandidate(child, `packages/${ent.name}`)
+        try {
+          if (!ent.isDirectory() || ent.isSymbolicLink() || ent.name.startsWith('.')) continue
+          const child = join(packagesDir, ent.name)
+          if (!isContainedRealSubdir(realWs, child)) continue
+          addCandidate(child, `packages/${ent.name}`)
+        } catch {}
       }
     } catch {}
   }
@@ -211,15 +216,17 @@ function resolveTrustedInstalledBundleDir(profileDir, bundleName) {
 
 function buildRelativeVerifyCommands(label) {
   const dirArg = label && label !== '.' ? label : '.'
+  const base = ['npx', 'dsh-plugin-toolchain', 'verify', '--dir', dirArg]
   return {
-    static: `npx dsh-plugin-toolchain verify --dir ${dirArg}`,
-    unitAndLoad: `npx dsh-plugin-toolchain verify --dir ${dirArg} --unit --load`,
-    e2e: `npx dsh-plugin-toolchain verify --dir ${dirArg} --e2e`,
+    static: formatShellCommand(base),
+    unitAndLoad: formatShellCommand([...base, '--unit', '--load']),
+    e2e: formatShellCommand([...base, '--e2e']),
   }
 }
 
 function redactNextStepsFolder(steps, folder) {
-  return (steps || []).map((line) => (line.startsWith('cd ') ? `cd ./${folder}` : line))
+  const safeCd = formatShellCommand(['cd', `./${folder}`])
+  return (steps || []).map((line) => (line.startsWith('cd ') ? safeCd : line))
 }
 
 function buildInspectProjectReport({ proj, runtimeVersion, dshCli }) {
@@ -347,10 +354,13 @@ function toUiProjectPlanResponse(plan, { ws, folder, source, recommendedArgv }) 
       section: d.section,
       operation: d.operation,
     })),
-    warnings: (plan.warnings || []).map((w) => ({ code: w.code, detail: w.detail })),
+    warnings: (plan.warnings || []).map((w) => ({
+      code: w.code,
+      detail: redactHostPaths(w.detail, [ws._absDir]),
+    })),
     conflicts: (plan.conflicts || []).map((c) => ({
-      path: c.path,
-      reason: c.reason,
+      path: redactHostPaths(c.path, [ws._absDir]),
+      reason: redactHostPaths(c.reason, [ws._absDir]),
       ...(c.fatal ? { fatal: true } : {}),
     })),
     unresolvedReferences: (plan.unresolvedReferences || []).map((u) => ({
@@ -503,39 +513,54 @@ function buildProjectPlanForRegistry(reg, params) {
   throw new Error(`Unsupported project plan action: ${JSON.stringify(action)}`)
 }
 
-function buildWorkspaceRegistry(allowedWorkspaces, getAuthorizedWorkspaces) {
-  const raw = [
-    ...(Array.isArray(allowedWorkspaces) ? allowedWorkspaces : []),
-    ...(typeof getAuthorizedWorkspaces === 'function' ? getAuthorizedWorkspaces() || [] : []),
-  ]
-  const seen = new Set()
-  const workspaces = []
-  for (const item of raw) {
-    if (typeof item !== 'string' || !item.trim() || !isFullAbsolutePath(item)) continue
+function tryBuildWorkspaceEntry(item, seen) {
+  try {
+    if (typeof item !== 'string' || !item.trim() || !isFullAbsolutePath(item)) return null
     const abs = resolve(item)
     const key = normalizePathForCompare(abs)
-    if (seen.has(key) || !isPhysicalDirectory(abs)) continue
+    if (seen.has(key) || !isPhysicalDirectory(abs)) return null
     seen.add(key)
     const protoRoot = join(abs, CREATED_PLUGINS_DIR)
     const hasCreatedPrototypes = Boolean(
       existsSync(protoRoot) && !isSymlinkOrReparse(protoRoot) && isPhysicalDirectory(protoRoot),
     )
-    workspaces.push({
+    return {
       workspaceId: makeOpaqueId('ws', abs),
       label: basename(abs) || abs,
       hasCreatedPrototypes,
       _absDir: abs,
-    })
+    }
+  } catch {
+    return null
+  }
+}
+
+function buildWorkspaceRegistry(allowedWorkspaces, getAuthorizedWorkspaces) {
+  const raw = []
+  if (Array.isArray(allowedWorkspaces)) raw.push(...allowedWorkspaces)
+  if (typeof getAuthorizedWorkspaces === 'function') {
+    try {
+      const dynamic = getAuthorizedWorkspaces()
+      if (Array.isArray(dynamic)) raw.push(...dynamic)
+    } catch {}
+  }
+  const seen = new Set()
+  const workspaces = []
+  for (const item of raw) {
+    const entry = tryBuildWorkspaceEntry(item, seen)
+    if (entry) workspaces.push(entry)
   }
   const wsById = new Map()
   const projById = new Map()
   const publicProjects = []
   for (const ws of workspaces) {
     wsById.set(ws.workspaceId, ws)
-    for (const proj of discoverProjectsUnderWorkspace(ws._absDir)) {
-      projById.set(proj.projectId, proj)
-      publicProjects.push(omitKeys(proj, ['_absDir']))
-    }
+    try {
+      for (const proj of discoverProjectsUnderWorkspace(ws._absDir)) {
+        projById.set(proj.projectId, proj)
+        publicProjects.push(omitKeys(proj, ['_absDir']))
+      }
+    } catch {}
   }
   return {
     workspaces: workspaces.map((ws) => omitKeys(ws, ['_absDir'])),
@@ -611,8 +636,16 @@ export function createToolchainService({
     if (recentReports.length > MAX_RECENT_REPORTS) recentReports.length = MAX_RECENT_REPORTS
   }
 
+  const cachedRoots = new Set(
+    (Array.isArray(allowedWorkspaces) ? allowedWorkspaces : []).filter(
+      (p) => typeof p === 'string' && p.trim().length > 0,
+    ),
+  )
+
   function buildRegistry() {
-    return buildWorkspaceRegistry(allowedWorkspaces, getAuthorizedWorkspaces)
+    const reg = buildWorkspaceRegistry(allowedWorkspaces, getAuthorizedWorkspaces)
+    for (const ws of reg.wsById.values()) cachedRoots.add(ws._absDir)
+    return reg
   }
 
   async function detectRuntimeVersionOnce(signal) {
@@ -632,9 +665,8 @@ export function createToolchainService({
   }
 
   return {
-    getKnownWorkspaceRoots() {
-      const reg = buildRegistry()
-      return [...reg.wsById.values()].map((ws) => ws._absDir)
+    [INTERNAL_KNOWN_WORKSPACE_ROOTS]() {
+      return [...cachedRoots]
     },
 
     getOverview() {

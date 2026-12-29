@@ -36,6 +36,7 @@ import {
   buildFileChange,
   canonicalizeWithMissingTail,
   checkHardlinkConflict,
+  checkTargetTypeConflict,
   findSymlinkInTargetTree,
   formatShellCommand,
   isSameOrSubpath,
@@ -544,7 +545,7 @@ export function assertGraduationDestinationDisjoint(destRoot, protoDir, packageD
 
 function migratePrototypeFile(
   sf,
-  { pkgBuilt, migratedPatch, oldPkgName, newPkgName, needles, clientRelPaths },
+  { pkgBuilt, patchRel, migratedPatch, oldPkgName, newPkgName, needles, clientRelPaths },
 ) {
   const scanResidual = (text) =>
     needles.length > 0 ? scanUnresolvedReferences(sf.rel, text, needles) : []
@@ -557,7 +558,7 @@ function migratePrototypeFile(
       conflicts: [],
     }
   }
-  if (sf.rel === 'cordis.patch.yml' && migratedPatch) {
+  if (sf.rel === patchRel && migratedPatch) {
     return {
       write: { path: sf.rel, operation: 'merge', content: migratedPatch.content },
       file: buildFileChange({ path: sf.rel, operation: 'merge', content: migratedPatch.content }),
@@ -585,7 +586,7 @@ function migratePrototypeFile(
     if (mod.unmigratedLoaderCall && oldPkgName !== newPkgName) {
       conflicts.push({
         path: sf.rel,
-        reason: `Client entry invokes window.__ModuleLoader__.load() with unmigratable "${oldPkgName}" id; update id to "${newPkgName}" manually`,
+        reason: `client-module-loader-not-migrated: client entry invokes window.__ModuleLoader__.load() with unmigratable "${oldPkgName}" id; update id to "${newPkgName}" manually`,
         fatal: true,
       })
     }
@@ -640,55 +641,172 @@ function appendGraduateCompanionFiles({
   }
 }
 
+const RUNTIME_JS_EXTS = new Set(['.js', '.mjs', '.cjs'])
+
 function resolveDeclaredExportTarget(exp) {
   if (typeof exp === 'string') return exp
   if (exp && typeof exp === 'object' && !Array.isArray(exp)) {
-    for (const key of ['import', 'default', 'browser', 'module']) {
+    for (const key of ['import', 'default', 'node', 'browser', 'module']) {
       if (typeof exp[key] === 'string') return exp[key]
     }
   }
   return null
 }
 
-function assertRequiredBundleFiles(packageDir, oldPkg, prototypeId) {
-  const patchDeclared =
-    typeof oldPkg.dsh?.bundle?.patch === 'string' && oldPkg.dsh.bundle.patch.trim()
-      ? oldPkg.dsh.bundle.patch.trim().replace(/\\/g, '/').replace(/^\.\//, '')
-      : 'cordis.patch.yml'
-  const patchPath = resolve(join(packageDir, patchDeclared))
+function sanitizeBundleRelPath(rawTarget) {
+  if (typeof rawTarget !== 'string') return null
+  const clean = rawTarget.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+  if (!clean || clean.includes('\0') || clean.startsWith('/') || /^[A-Za-z]:/.test(clean)) {
+    return null
+  }
+  const parts = clean.split('/')
+  if (parts.some((p) => !p || p === '.' || p === '..')) return null
+  return clean
+}
+
+function resolvePrototypePatchRel(oldPkg, deliveryLayout, prototypeId) {
+  const raw = oldPkg.dsh?.bundle?.patch
+  if (deliveryLayout === 'bundle') {
+    const norm = sanitizeBundleRelPath(raw)
+    if (norm !== 'cordis.patch.yml') {
+      throw new Error(
+        `Cannot graduate prototype "${prototypeId}": 0.4.0 bundle requires dsh.bundle.patch to be "./cordis.patch.yml"`,
+      )
+    }
+    return 'cordis.patch.yml'
+  }
+  if (raw === undefined || raw === null) return 'cordis.patch.yml'
+  const norm = sanitizeBundleRelPath(raw)
+  if (!norm) {
+    throw new Error(
+      `Cannot graduate prototype "${prototypeId}": package.json#dsh.bundle.patch must be a safe relative path inside bundle`,
+    )
+  }
+  return norm
+}
+
+function assertRequiredBundleFiles(packageDir, oldPkg, prototypeId, deliveryLayout) {
+  const patchRel = resolvePrototypePatchRel(oldPkg, deliveryLayout, prototypeId)
+  const patchPath = resolve(join(packageDir, patchRel))
   const realPkgDir = realpathSync(packageDir)
   const patchSt = lstatOrNull(patchPath)
   if (!patchSt || patchSt.isSymbolicLink() || !patchSt.isFile()) {
     throw new Error(
-      `Cannot graduate prototype "${prototypeId}": required ${patchDeclared} is missing or not a regular file`,
+      `Cannot graduate prototype "${prototypeId}": required ${patchRel} is missing or not a regular file`,
     )
   }
   if (!isSameOrSubpath(realPkgDir, realpathSync(patchPath))) {
-    throw new Error(`Cannot graduate prototype "${prototypeId}": ${patchDeclared} escapes bundle`)
+    throw new Error(`Cannot graduate prototype "${prototypeId}": ${patchRel} escapes bundle`)
+  }
+  return patchRel
+}
+
+function resolveSubpathEntry(oldPkg, specifier, oldPkgName) {
+  const isRoot = !oldPkgName || specifier === oldPkgName
+  const subKey = isRoot ? '.' : `./${specifier.slice(oldPkgName.length + 1)}`
+  if (oldPkg.exports === undefined) {
+    if (isRoot) {
+      return typeof oldPkg.main === 'string' && oldPkg.main.trim()
+        ? { raw: oldPkg.main, fieldLabel: 'package.json#main' }
+        : { raw: './index.js', fieldLabel: 'package.json#main' }
+    }
+    return { raw: subKey, fieldLabel: `package.json#exports[${JSON.stringify(subKey)}]` }
+  }
+  const expVal =
+    typeof oldPkg.exports === 'string'
+      ? isRoot
+        ? oldPkg.exports
+        : null
+      : oldPkg.exports && typeof oldPkg.exports === 'object'
+        ? resolveDeclaredExportTarget(oldPkg.exports[subKey])
+        : null
+  return { raw: expVal, fieldLabel: `package.json#exports[${JSON.stringify(subKey)}]` }
+}
+
+function validateBuiltEntryTarget({ raw, fieldLabel, existingRelSet, conflicts, seenKeys }) {
+  const dedupeKey = `${fieldLabel}:${raw || 'missing'}`
+  if (seenKeys.has(dedupeKey)) return
+  seenKeys.add(dedupeKey)
+  if (!raw) {
+    conflicts.push({
+      path: fieldLabel,
+      reason: `Missing built JavaScript entry declaration for ${fieldLabel}`,
+      fatal: true,
+    })
+    return
+  }
+  const safeRel = sanitizeBundleRelPath(raw)
+  if (!safeRel) {
+    conflicts.push({
+      path: fieldLabel,
+      reason: `${fieldLabel} must be a safe relative path inside the prototype bundle`,
+      fatal: true,
+    })
+    return
+  }
+  if (!RUNTIME_JS_EXTS.has(extname(safeRel).toLowerCase())) {
+    conflicts.push({
+      path: safeRel,
+      reason: `Declared runtime entry "${safeRel}" (${fieldLabel}) must be a built JavaScript file (.js/.mjs/.cjs)`,
+      fatal: true,
+    })
+    return
+  }
+  if (!existingRelSet.has(safeRel)) {
+    conflicts.push({
+      path: safeRel,
+      reason: `Declared runtime entry "${safeRel}" (${fieldLabel}) is missing from prototype bundle`,
+      fatal: true,
+    })
   }
 }
 
-function checkDeclaredEntriesConflicts(packageDir, oldPkg, existingRelSet) {
+function checkDeclaredEntriesConflicts({
+  oldPkg,
+  oldPkgName,
+  deliveryLayout,
+  existingRelSet,
+  sourceInsertRows,
+}) {
   const conflicts = []
-  const checkEntry = (rawTarget, label) => {
-    if (!rawTarget) return
-    const norm = rawTarget.trim().replace(/\\/g, '/').replace(/^\.\//, '')
-    if (!norm || norm.startsWith('/') || norm.includes('..') || !existingRelSet.has(norm)) {
-      conflicts.push({
-        path: norm || label,
-        reason: `Declared ${label} entry "${rawTarget}" is missing from prototype bundle`,
-        fatal: true,
-      })
+  const seenKeys = new Set()
+  const ownInsertNames = (sourceInsertRows || [])
+    .map((r) => r?.name)
+    .filter(
+      (n) =>
+        typeof n === 'string' &&
+        (!oldPkgName || n === oldPkgName || n.startsWith(`${oldPkgName}/`)),
+    )
+  for (const spec of ownInsertNames) {
+    const resolved = resolveSubpathEntry(oldPkg, spec, oldPkgName)
+    validateBuiltEntryTarget({ ...resolved, existingRelSet, conflicts, seenKeys })
+  }
+  if (ownInsertNames.length === 0) {
+    const rootResolved = resolveSubpathEntry(oldPkg, oldPkgName || '.', oldPkgName)
+    if (
+      oldPkg.exports !== undefined ||
+      oldPkg.main !== undefined ||
+      !existingRelSet.has('index.js')
+    ) {
+      validateBuiltEntryTarget({ ...rootResolved, existingRelSet, conflicts, seenKeys })
     }
   }
-  const rootExp = resolveDeclaredExportTarget(oldPkg.exports?.['.'])
-  if (rootExp) checkEntry(rootExp, 'exports["."]')
-  else if (typeof oldPkg.main === 'string' && oldPkg.main.trim()) checkEntry(oldPkg.main, 'main')
   if (oldPkg.dsh?.client !== undefined) {
-    const clientTarget =
-      resolveDeclaredExportTarget(oldPkg.exports?.['./client']) ||
-      (typeof oldPkg.dsh.client === 'string' ? oldPkg.dsh.client : './client.js')
-    checkEntry(clientTarget, 'exports["./client"]')
+    const expClient =
+      oldPkg.exports && typeof oldPkg.exports === 'object'
+        ? resolveDeclaredExportTarget(oldPkg.exports['./client'])
+        : null
+    const raw =
+      deliveryLayout === 'bundle'
+        ? expClient
+        : expClient || (typeof oldPkg.dsh.client === 'string' ? oldPkg.dsh.client : './client.js')
+    validateBuiltEntryTarget({
+      raw,
+      fieldLabel: 'package.json#exports["./client"]',
+      existingRelSet,
+      conflicts,
+      seenKeys,
+    })
   }
   return conflicts
 }
@@ -715,7 +833,12 @@ function prepareGraduateContext({
   if (!oldPkg) {
     throw new Error(`Prototype "${resolvedSource.id}" does not contain a valid package.json`)
   }
-  assertRequiredBundleFiles(packageDir, oldPkg, resolvedSource.id)
+  const patchRel = assertRequiredBundleFiles(
+    packageDir,
+    oldPkg,
+    resolvedSource.id,
+    protoInfo.deliveryLayout,
+  )
   const oldPkgName = typeof oldPkg.name === 'string' ? oldPkg.name : null
   const defaultNewName = normalizeBundleId(resolvedSource.id).toLowerCase()
   const newPkgName = validatePackageName(name || `dsh-${defaultNewName}`)
@@ -729,6 +852,7 @@ function prepareGraduateContext({
   return {
     resolvedSource,
     packageDir,
+    patchRel,
     protoInfo,
     oldPkg,
     oldPkgName,
@@ -750,6 +874,11 @@ function collectDestinationConflicts(destRoot, writes, force) {
       })
       continue
     }
+    const typeConflict = checkTargetTypeConflict(destRoot, w.path)
+    if (typeConflict) {
+      conflicts.push(typeConflict)
+      continue
+    }
     const hardlinkConflict = checkHardlinkConflict(destRoot, w.path)
     if (hardlinkConflict) {
       conflicts.push(hardlinkConflict)
@@ -768,33 +897,46 @@ function collectDestinationConflicts(destRoot, writes, force) {
   return conflicts
 }
 
-function checkPatchMigrationCompleteness(rawPatch, migratedPatch, oldPkgName, newPkgName) {
+function collectPatchIncompleteReasons(v, rawPatch, oldPkgName) {
+  const reasons = []
+  if (v.unmigratableRows?.length > 0) {
+    reasons.push('contains block-scalar or unmigratable id/name entries')
+  }
+  if (v.remainingOldRows?.length > 0) {
+    reasons.push(
+      `unmigrated insert row name(s): ${v.remainingOldRows.map((r) => `#${r.index}`).join(', ')}`,
+    )
+  }
+  if (v.remainingOldIdRows?.length > 0) {
+    reasons.push(
+      `unmigrated insert row id(s): ${v.remainingOldIdRows.map((r) => `#${r.index}`).join(', ')}`,
+    )
+  }
+  if (!v.parsed && rawPatch.includes(oldPkgName)) {
+    reasons.push('patch structure could not be reliably parsed for full-row verification')
+  } else if (v.nonConfigResidual) {
+    reasons.push(`non-config section still references "${oldPkgName}"`)
+  }
+  return reasons
+}
+
+function checkPatchMigrationCompleteness(
+  rawPatch,
+  migratedPatch,
+  oldPkgName,
+  newPkgName,
+  patchRel,
+) {
   if (!rawPatch || !migratedPatch || !oldPkgName || oldPkgName === newPkgName) return []
-  const verified = migratedPatch.verified || {
-    parsed: false,
-    totalInsertRows: 0,
-    remainingOldRows: [],
-  }
-  if (verified.remainingOldRows.length > 0) {
-    const leftover = verified.remainingOldRows.map((r) => `#${r.index}(${r.name})`).join(', ')
-    return [
-      {
-        path: 'cordis.patch.yml',
-        reason: `cordis.patch.yml still contains unmigrated insert row(s) referencing "${oldPkgName}": ${leftover}; update cordis.patch.yml manually`,
-        fatal: true,
-      },
-    ]
-  }
-  if (rawPatch.includes(oldPkgName) && (!verified.parsed || migratedPatch.rewrittenNames === 0)) {
-    return [
-      {
-        path: 'cordis.patch.yml',
-        reason: `cordis.patch.yml references "${oldPkgName}" but could not be reliably migrated and verified to "${newPkgName}"; update cordis.patch.yml manually`,
-        fatal: true,
-      },
-    ]
-  }
-  return []
+  const reasons = collectPatchIncompleteReasons(migratedPatch.verified || {}, rawPatch, oldPkgName)
+  if (reasons.length === 0) return []
+  return [
+    {
+      path: patchRel,
+      reason: `${patchRel} migration incomplete (${reasons.join('; ')}); update ${patchRel} manually`,
+      fatal: true,
+    },
+  ]
 }
 
 function buildGraduateRecommendedCommand({
@@ -819,6 +961,34 @@ function buildGraduateRecommendedCommand({
   return { recommendedArgv: argv, recommendedCommand: formatShellCommand(argv) }
 }
 
+function migrateAllSourceFiles(sourceFiles, opts) {
+  const writes = []
+  const files = []
+  const unresolvedReferences = []
+  const fileMigrationConflicts = []
+  for (const sf of sourceFiles) {
+    const res = migratePrototypeFile(sf, opts)
+    writes.push(res.write)
+    files.push(res.file)
+    if (res.unresolved.length > 0) unresolvedReferences.push(...res.unresolved)
+    if (res.conflicts?.length > 0) fileMigrationConflicts.push(...res.conflicts)
+  }
+  return { writes, files, unresolvedReferences, fileMigrationConflicts }
+}
+
+function makePrototypeTargetGuard(protoDir, packageDir) {
+  const protoReal = realpathSync(protoDir)
+  const pkgReal = realpathSync(packageDir)
+  return (destFilePath, relPath) => {
+    const targetCanon = canonicalizeWithMissingTail(destFilePath).resolved
+    if (isSameOrSubpath(protoReal, targetCanon) || isSameOrSubpath(pkgReal, targetCanon)) {
+      throw new Error(
+        `Refusing to write "${relPath}" inside prototype directory (blocked even with --force)`,
+      )
+    }
+  }
+}
+
 /**
  * 纯只读规划 `graduate`（零磁盘写入，不改原原型、不改真实 profile）。
  */
@@ -835,6 +1005,7 @@ export function planGraduate({
   const {
     resolvedSource,
     packageDir,
+    patchRel,
     protoInfo,
     oldPkg,
     oldPkgName,
@@ -861,7 +1032,7 @@ export function planGraduate({
     : existingRelSet.has('e2e.config.mjs')
       ? 'e2e.config.mjs'
       : 'dsh-e2e.config.mjs'
-  const rawPatch = readFileTextSafe(join(packageDir, 'cordis.patch.yml'))
+  const rawPatch = readFileTextSafe(join(packageDir, patchRel))
   const migratedPatch =
     rawPatch !== null ? migrateCordisPatch(rawPatch, oldPkgName, newPkgName, newBundleId) : null
   const rowIdMap = migratedPatch ? migratedPatch.rowIdMap : {}
@@ -871,25 +1042,10 @@ export function planGraduate({
     force,
   })
   const clientRelPaths = resolveClientEntryRelPaths(oldPkg)
-
-  const writes = []
-  const files = []
-  const unresolvedReferences = []
-  const fileMigrationConflicts = []
-  for (const sf of sourceFiles) {
-    const res = migratePrototypeFile(sf, {
-      pkgBuilt,
-      migratedPatch,
-      oldPkgName,
-      newPkgName,
-      needles,
-      clientRelPaths,
-    })
-    writes.push(res.write)
-    files.push(res.file)
-    if (res.unresolved.length > 0) unresolvedReferences.push(...res.unresolved)
-    if (res.conflicts?.length > 0) fileMigrationConflicts.push(...res.conflicts)
-  }
+  const { writes, files, unresolvedReferences, fileMigrationConflicts } = migrateAllSourceFiles(
+    sourceFiles,
+    { pkgBuilt, patchRel, migratedPatch, oldPkgName, newPkgName, needles, clientRelPaths },
+  )
 
   appendGraduateCompanionFiles({
     existingRelSet,
@@ -902,9 +1058,15 @@ export function planGraduate({
   })
 
   const conflicts = [
-    ...checkDeclaredEntriesConflicts(packageDir, oldPkg, existingRelSet),
+    ...checkDeclaredEntriesConflicts({
+      oldPkg,
+      oldPkgName,
+      deliveryLayout: protoInfo.deliveryLayout,
+      existingRelSet,
+      sourceInsertRows: migratedPatch?.sourceInsertRows || [],
+    }),
     ...collectDestinationConflicts(destRoot, writes, force),
-    ...checkPatchMigrationCompleteness(rawPatch, migratedPatch, oldPkgName, newPkgName),
+    ...checkPatchMigrationCompleteness(rawPatch, migratedPatch, oldPkgName, newPkgName, patchRel),
     ...fileMigrationConflicts,
   ]
   const warnings = buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences, {
@@ -919,8 +1081,6 @@ export function planGraduate({
     profile,
     force,
   })
-  const protoReal = realpathSync(resolvedSource.dir)
-  const pkgReal = realpathSync(packageDir)
   return {
     ok: conflicts.length === 0,
     kind: 'graduate',
@@ -946,7 +1106,7 @@ export function planGraduate({
     conflicts,
     unresolvedReferences,
     nextSteps: [
-      `cd ${destRoot}`,
+      formatShellCommand(['cd', destRoot]),
       'pnpm install',
       ...(unresolvedReferences.length > 0
         ? [`Review ${unresolvedReferences.length} unresolved identity reference(s) before release`]
@@ -959,14 +1119,7 @@ export function planGraduate({
     _writes: writes,
     _verifyDestination: (target) =>
       assertGraduationDestinationDisjoint(target, resolvedSource.dir, packageDir),
-    _verifyWriteTarget: (destFilePath, relPath) => {
-      const targetCanon = canonicalizeWithMissingTail(destFilePath).resolved
-      if (isSameOrSubpath(protoReal, targetCanon) || isSameOrSubpath(pkgReal, targetCanon)) {
-        throw new Error(
-          `Refusing to write "${relPath}" inside prototype directory (blocked even with --force)`,
-        )
-      }
-    },
+    _verifyWriteTarget: makePrototypeTargetGuard(resolvedSource.dir, packageDir),
   }
 }
 

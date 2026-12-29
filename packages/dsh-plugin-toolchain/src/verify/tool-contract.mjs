@@ -305,13 +305,17 @@ function assertToolOutput(def, name) {
 }
 
 function checkToolParameters(def, name, warnings) {
-  if (!isPlainObject(def.parameters)) {
-    const hint = isPlainObject(def.inputSchema)
-      ? ' (found legacy "inputSchema"; DSH expects "parameters")'
-      : ''
+  const isObjectParam = Boolean(
+    def.parameters && typeof def.parameters === 'object' && !Array.isArray(def.parameters),
+  )
+  if (!isObjectParam) {
+    const hasLegacyInput = Boolean(
+      def.inputSchema && typeof def.inputSchema === 'object' && !Array.isArray(def.inputSchema),
+    )
+    const hint = hasLegacyInput ? ' (found legacy "inputSchema"; DSH expects "parameters")' : ''
     throw new TypeError(`Tool "${name}" requires an object "parameters" schema${hint}`)
   }
-  // 与官方 entries.ts 一致：注册时不强拦 `{}` 或额外 JSON Schema 约束（如 minLength），仅输出非阻断提示。
+  // 与官方 entries.ts 一致：注册时不强拦 `{}`、非普通对象或额外 JSON Schema 约束（如 minLength），仅输出非阻断提示。
   try {
     assertObjectJsonSchema(def.parameters, `tool "${name}" parameters`)
   } catch (err) {
@@ -323,11 +327,18 @@ function checkToolParameters(def, name, warnings) {
   }
 }
 
-function assertToolNameAndTimeout(def, registeredNames) {
+function assertToolNameAndTimeout(def, registeredNames, warnings) {
   if (typeof def.name !== 'string' || !def.name.trim()) {
     throw new TypeError('tools.register requires a non-empty string "name"')
   }
-  const name = def.name.trim()
+  const name = def.name
+  if (name !== name.trim()) {
+    warnings.push({
+      code: 'whitespace-tool-name',
+      tool: name,
+      detail: `Tool name ${JSON.stringify(name)} contains leading or trailing whitespace.`,
+    })
+  }
   if (name === RUN_CODE_NAME) {
     throw new Error(`Tool name "${RUN_CODE_NAME}" is reserved and cannot be registered`)
   }
@@ -350,11 +361,11 @@ export function assertOfficialToolDefinition(def, registeredNames = null) {
   if (!def || typeof def !== 'object' || Array.isArray(def)) {
     throw new TypeError('tools.register requires a tool definition object')
   }
-  const name = assertToolNameAndTimeout(def, registeredNames)
+  const warnings = []
+  const name = assertToolNameAndTimeout(def, registeredNames, warnings)
   if (typeof def.description !== 'string') {
     throw new TypeError(`Tool "${name}" requires a string "description"`)
   }
-  const warnings = []
   checkToolParameters(def, name, warnings)
   if (typeof def.execute !== 'function') {
     throw new TypeError(`Tool "${name}" requires an "execute" function`)

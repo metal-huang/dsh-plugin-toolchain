@@ -248,7 +248,7 @@ async function probeHostActivation(targetDir, pkg) {
     tools: {
       register(def) {
         const toolWarnings = assertOfficialToolDefinition(def, registeredToolNames)
-        const name = def.name.trim()
+        const name = def.name
         registeredToolNames.add(name)
         registeredTools.push(name)
         if (toolWarnings.length > 0) warnings.push(...toolWarnings)

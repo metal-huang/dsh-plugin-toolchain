@@ -110,6 +110,16 @@ test('run --dsh <path> 优先级高于 config.dshCli（所有 lane 一致）', {
     )
     assert.equal(existsSync(cliHit), true, '命令行 --dsh 指定的 CLI 必须被调用')
     assert.equal(existsSync(cfgHit), false, '存在命令行 --dsh 时不得回落到 config.dshCli')
+
+    // 裸 --dsh（缺少路径参数或紧跟下一开关）必须 exit 2 报错，绝不静默回退 config.dshCli
+    const bare = spawnSync(
+      process.execPath,
+      [E2E_BIN, 'run', '--config', cfgPath, '--dsh', '--no-sweep'],
+      { cwd: base, encoding: 'utf8', env },
+    )
+    assert.equal(bare.status, 2, `bare --dsh must exit 2, got ${bare.status}: ${bare.stderr}`)
+    assert.match(bare.stderr, /--dsh/)
+    assert.equal(existsSync(cfgHit), false, '裸 --dsh 报错后不得静默执行 config.dshCli')
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

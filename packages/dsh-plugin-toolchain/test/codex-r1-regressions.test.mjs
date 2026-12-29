@@ -453,8 +453,8 @@ describe('P1-3: JSON/flow cordis.patch.yml migration, exports["./client"] resolu
         name: 'dsh-flow-grad',
       })
       const migratedFlow = readFileSync(join(flowOut, 'cordis.patch.yml'), 'utf8')
-      assert.match(migratedFlow, /"id":\s*"dsh-flow-grad:main"/)
-      assert.match(migratedFlow, /"name":\s*"dsh-flow-grad"/)
+      assert.match(migratedFlow, /id:\s*"dsh-flow-grad:main"/)
+      assert.match(migratedFlow, /name:\s*"dsh-flow-grad"/)
 
       // 3. Unmigratable cordis.patch.yml referencing oldPkgName -> blocking conflict
       const badProto = join(base, 'unmig-p', 'bundle')

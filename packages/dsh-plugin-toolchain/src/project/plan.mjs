@@ -43,8 +43,8 @@ export function formatShellArg(value, platform = process.platform) {
   const s = String(value ?? '')
   if (platform === 'win32') {
     if (s.length === 0) return '""'
+    if (s.startsWith('@') || /[$`]/.test(s)) return `'${s.replace(/'/g, "''")}'`
     if (SAFE_WIN32_ARG_RE.test(s) && !s.endsWith('\\')) return s
-    if (/[$`]/.test(s)) return `'${s.replace(/'/g, "''")}'`
     return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
   }
   if (s.length === 0) return "''"
@@ -56,13 +56,12 @@ export function formatShellCommand(argv, platform = process.platform) {
   return (argv || []).map((token) => formatShellArg(token, platform)).join(' ')
 }
 
-/** 安全 lstat：不跟随符号链接；仅对 ENOENT/ENOTDIR 返回 null，悬空链接仍返回 Stats。 */
+/** 安全 lstat：不跟随符号链接；对不存在或无权限等文件系统错误返回 null，悬空链接仍返回 Stats。 */
 export function lstatOrNull(filePath) {
   try {
     return lstatSync(filePath)
-  } catch (err) {
-    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null
-    throw err
+  } catch {
+    return null
   }
 }
 
@@ -83,6 +82,38 @@ export function checkHardlinkConflict(destRoot, relPath) {
       'Destination file is hard-linked (nlink > 1; blocked even with --force to prevent mutating linked files)',
     fatal: true,
   }
+}
+
+/**
+ * 预检目标写入路径类型冲突（--force 亦不可绕过）：
+ * - 中间父目录段若已存在且非目录（如普通文件挡路）直接阻断；
+ * - 末端待写文件位置若已存在且非普通文件（如已有同名目录）直接阻断。
+ */
+export function checkTargetTypeConflict(destRoot, relPath) {
+  const safeRel = assertSafeRelativePath(relPath)
+  const parts = safeRel.split('/')
+  let cursor = resolve(destRoot)
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    cursor = join(cursor, parts[i])
+    const st = lstatOrNull(cursor)
+    if (st === null) return null
+    if (!st.isSymbolicLink() && !st.isDirectory()) {
+      return {
+        path: safeRel,
+        reason: `Parent path segment "${parts.slice(0, i + 1).join('/')}" exists and is not a directory (blocked even with --force)`,
+        fatal: true,
+      }
+    }
+  }
+  const finalSt = lstatOrNull(join(cursor, parts.at(-1)))
+  if (finalSt !== null && !finalSt.isSymbolicLink() && !finalSt.isFile()) {
+    return {
+      path: safeRel,
+      reason: 'Destination path exists and is not a regular file (blocked even with --force)',
+      fatal: true,
+    }
+  }
+  return null
 }
 
 /**
@@ -206,6 +237,16 @@ export function checkDestPackageConflict(destRoot, force, reason) {
       },
     ]
   }
+  if (!st.isFile()) {
+    return [
+      {
+        path: 'package.json',
+        reason:
+          'Destination package.json exists and is not a regular file (blocked even with --force)',
+        fatal: true,
+      },
+    ]
+  }
   if (isHardlinkedFile(st)) {
     return [
       {
@@ -283,6 +324,10 @@ function precheckWriteTarget(root, item, verifyWriteTarget) {
     throw new Error(
       `Refusing to write through symbolic link (blocked even with --force): ${safeRel}`,
     )
+  }
+  const typeConflict = checkTargetTypeConflict(root, safeRel)
+  if (typeConflict) {
+    throw new Error(`Refusing to write "${safeRel}": ${typeConflict.reason}`)
   }
   const dest = assertInsideRoot(root, join(root, normalize(safeRel.split('/').join(sep))))
   const existing = lstatOrNull(dest)

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { compareVer } from 'dsh-plugin-compat'
 import { resolveExistingDshCli } from '../async-proc.mjs'
+import { formatShellCommand } from '../project/plan.mjs'
 import { inspectPluginManifest, resolveTargetDir } from '../tools.mjs'
 
 export const VERIFY_STATUSES = Object.freeze([
@@ -466,6 +467,9 @@ export function planVerification({ dir, baseCwd = null, stages = ['static'], dsh
     cliInfo,
   })
 
+  const staticArgv = ['npx', 'dsh-plugin-toolchain', 'verify', '--dir', resolvedDir]
+  const unitAndLoadArgv = [...staticArgv, '--unit', '--load']
+  const e2eArgv = [...staticArgv, '--e2e']
   return {
     ok: hasPackageJson,
     resolvedDir,
@@ -476,10 +480,15 @@ export function planVerification({ dir, baseCwd = null, stages = ['static'], dsh
     isolationBoundaryNote: ISOLATION_BOUNDARY_NOTE,
     stages: stagePlans,
     warnings: collectVerifyWarnings(manifest, isolatedEnv, cliInfo),
+    recommendedArgv: {
+      static: staticArgv,
+      unitAndLoad: unitAndLoadArgv,
+      e2e: e2eArgv,
+    },
     recommendedCommands: {
-      static: `npx dsh-plugin-toolchain verify --dir ${JSON.stringify(resolvedDir)}`,
-      unitAndLoad: `npx dsh-plugin-toolchain verify --dir ${JSON.stringify(resolvedDir)} --unit --load`,
-      e2e: `npx dsh-plugin-toolchain verify --dir ${JSON.stringify(resolvedDir)} --e2e`,
+      static: formatShellCommand(staticArgv),
+      unitAndLoad: formatShellCommand(unitAndLoadArgv),
+      e2e: formatShellCommand(e2eArgv),
     },
   }
 }

@@ -51,7 +51,7 @@ function seedBundle(pkgDir, { name = '@dsh-local/r2', patch, extraPkg = {}, clie
   if (patch !== null) {
     writeFileSync(
       join(pkgDir, 'cordis.patch.yml'),
-      patch ?? `- insert:\n    - id: ${name}:main\n      name: '${name}'\n`,
+      patch ?? `- insert:\n    - id: '${name}:main'\n      name: '${name}'\n`,
     )
   }
   if (clientJs) writeFileSync(join(pkgDir, 'client.js'), clientJs)
@@ -219,11 +219,16 @@ describe('R2 P1/#4: YAML AST multi-row/flow patch migration & unbounded __Module
 
       // 1. Multi-row block YAML mixing unquoted `name:` and quoted `"name":` + >150-char client load()
       const longComment = '/* ' + 'x'.repeat(180) + ' */'
-      seedBundle(join(base, 'multi-row', 'bundle'), {
+      const multiDir = join(base, 'multi-row', 'bundle')
+      seedBundle(multiDir, {
         name: '@dsh-local/multi',
+        extraPkg: {
+          exports: { '.': './index.js', './sub': './sub.js', './client': './client.js' },
+          dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
+        },
         patch: [
           '- insert:',
-          '    - id: @dsh-local/multi:a',
+          "    - id: '@dsh-local/multi:a'",
           "      name: '@dsh-local/multi'",
           '    - "id": "@dsh-local/multi:b"',
           '      "name": "@dsh-local/multi/sub"',
@@ -233,6 +238,7 @@ describe('R2 P1/#4: YAML AST multi-row/flow patch migration & unbounded __Module
         ].join('\n'),
         clientJs: `window.__ModuleLoader__.load({\n  ${longComment}\n  factory() { return {} },\n  id: '@dsh-local/multi'\n})\n`,
       })
+      writeFileSync(join(multiDir, 'sub.js'), 'export function apply() {}\n')
       const outMulti = join(root, 'out-multi')
       const multiRes = applyGraduate({
         workspaceDir: ws,
@@ -259,9 +265,9 @@ describe('R2 P1/#4: YAML AST multi-row/flow patch migration & unbounded __Module
         targetDir: outFlow,
         name: 'dsh-flow-ok',
       })
-      const flowJson = JSON.parse(readFileSync(join(outFlow, 'cordis.patch.yml'), 'utf8'))
-      assert.equal(flowJson[0].insert[0].id, 'dsh-flow-ok:a')
-      assert.equal(flowJson[0].insert[0].name, 'dsh-flow-ok')
+      const flowOutText = readFileSync(join(outFlow, 'cordis.patch.yml'), 'utf8')
+      assert.match(flowOutText, /id:\s*'dsh-flow-ok:a'/)
+      assert.match(flowOutText, /name:\s*'dsh-flow-ok'/)
 
       // 3. Unmigratable dynamic template-literal loader id -> fatal conflict
       seedBundle(join(base, 'bad-client', 'bundle'), {

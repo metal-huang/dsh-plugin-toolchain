@@ -316,9 +316,8 @@ window.__ModuleLoader__.load({
             setOverview(data)
             const firstWs = data.workspaces?.length ? data.workspaces[0].workspaceId : ''
             if (firstWs) setSelectedWs(firstWs)
-            const firstMatch =
-              (data.projects || []).find((p) => p.workspaceId === firstWs) || data.projects?.[0]
-            if (firstMatch) setSelectedProj(firstMatch.projectId)
+            const firstMatch = (data.projects || []).find((p) => p.workspaceId === firstWs)
+            setSelectedProj(firstMatch ? firstMatch.projectId : '')
           })
           .catch(() => {})
         return () => ac.abort()
@@ -667,8 +666,10 @@ window.__ModuleLoader__.load({
                           if (hit && hit.workspaceId && hit.workspaceId !== selectedWs) {
                             selectWorkspace(hit.workspaceId, { nextProjectId: nextProj })
                           } else {
+                            seqRef.current.inspectProject += 1
                             setSelectedProj(nextProj)
                             setProjReport(null)
+                            setDevBusy(false)
                           }
                         },
                       },

@@ -823,6 +823,11 @@ export interface VerifyPlan {
     }
   }
   warnings: string[]
+  recommendedArgv?: {
+    static: string[]
+    unitAndLoad: string[]
+    e2e: string[]
+  }
   recommendedCommands: {
     static: string
     unitAndLoad: string

@@ -412,7 +412,10 @@ describe('Graduate conflict safety & YAML/scripts preservation (P1-1, P1-2, P1-3
   it('ignores nested - insert: inside config.items and still migrates the second sibling plugin row (P1-R2-3)', async () => {
     await withTempDir('tc-grad-nested-insert-', (ws) => {
       const oldPkg = '@dsh-local/view-dual'
-      seedPrototype(ws, 'dual', {
+      const { pDir } = seedPrototype(ws, 'dual', {
+        extraPkg: {
+          exports: { '.': './index.js', './sub': './sub.js', './client': './client.js' },
+        },
         patchYaml: [
           '- insert:',
           `    - id: ${oldPkg}:first`,
@@ -427,6 +430,7 @@ describe('Graduate conflict safety & YAML/scripts preservation (P1-1, P1-2, P1-3
           '',
         ].join('\n'),
       })
+      writeFileSync(join(pDir, 'sub.js'), 'export function apply() {}\n')
       const dest = join(ws, 'dsh-dual-out')
       const plan = planGraduate({
         prototypeId: 'dual',
