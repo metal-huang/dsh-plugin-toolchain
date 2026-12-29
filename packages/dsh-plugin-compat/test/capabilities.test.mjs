@@ -129,7 +129,7 @@ test('compatCheck：0.4.0-rc.1 已纳入 dshTestedOn 清单，返回 OK', () => 
   }
 })
 
-test('detectVersion / compatCheck：dsh --version 退出码 0 但空输出时给出低版本 Node 升级提示', () => {
+test('detectVersion / compatCheck：dsh --version 退出码 0 但空输出时给出客观可能原因提示且不污染 firstStderrLine', () => {
   const base = mkdtempSync(join(tmpdir(), 'compat-silent-exit-'))
   try {
     writeFileSync(join(base, 'fake-dsh.mjs'), 'process.exit(0)\n')
@@ -137,9 +137,10 @@ test('detectVersion / compatCheck：dsh --version 退出码 0 但空输出时给
     const v = detectVersion(cli)
     assert.equal(v.ok, false)
     assert.equal(v.version, '')
+    assert.equal(v.firstStderrLine, '', 'firstStderrLine 必须仅反映原始 stderr，不能被推测提示污染')
     assert.match(v.hint || '', /import\.meta\.main/)
     assert.match(v.hint || '', /\^24\.22\.3 \|\| >=26\.13\.1/)
-    assert.match(v.firstStderrLine, /import\.meta\.main/)
+    assert.match(v.hint || '', /可能原因/)
 
     const r = compatCheck({ dshCli: cli, profile: 'web' })
     assert.equal(r.verdict, 'UNKNOWN')

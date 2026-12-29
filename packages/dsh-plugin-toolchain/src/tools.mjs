@@ -1,4 +1,4 @@
-// 5 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
+// 7 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -264,29 +264,46 @@ function firstLineOf(text) {
     .find(Boolean)
 }
 
-function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersion, dump }) {
+function nonProfileDiagnoseResult({
+  resolvedDir,
+  targetPlugin,
+  profPkg,
+  dshVersion,
+  dshVersionHint = null,
+  dump,
+}) {
   const reason = profPkg
     ? 'Not a DSH profile directory (package.json missing dsh.profile)'
     : `Not a DSH profile directory (cannot read ${join(resolvedDir, 'package.json')})`
   const dumpStatus = dump ? 'skipped' : 'not_requested'
   const dumpReason = dump ? 'target is not a valid DSH profile directory' : null
+  const notes = dshVersionHint ? [`dsh-version hint: ${dshVersionHint}`] : []
+  const checks = [
+    {
+      status: 'bad',
+      name: 'dsh.profile',
+      detail: reason,
+      fix: 'Pass a valid DSH profile directory',
+    },
+  ]
+  if (dshVersionHint) {
+    checks.push({
+      status: 'warn',
+      name: 'dsh-version',
+      detail: dshVersionHint,
+      fix: 'Check Node version (^24.22.3 || >=26.13.1) and DSH_CLI path',
+    })
+  }
   return toLosslessJson({
     ok: false,
     isProfileDir: false,
     resolvedDir,
     plugin: targetPlugin,
     issueCount: 1,
-    noteCount: 0,
+    noteCount: notes.length,
     issues: [reason],
-    notes: [],
-    checks: [
-      {
-        status: 'bad',
-        name: 'dsh.profile',
-        detail: reason,
-        fix: 'Pass a valid DSH profile directory',
-      },
-    ],
+    notes,
+    checks,
     dshVersion,
     dumpStatus,
     dumpReason,
@@ -296,7 +313,7 @@ function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersi
 }
 
 const SILENT_EMPTY_EXIT_HINT =
-  'dsh CLI 退出码 0 但无输出——DSH 0.3+/0.4+ 依赖 import.meta.main（要求 Node ^24.22.3 || >=26.13.1），当前 Node 版本过低会静默退出，请升级 Node'
+  'dsh CLI 退出码 0 但无输出——可能原因包括当前 Node 版本未满足 DSH engines.node（^24.22.3 || >=26.13.1）或运行时缺少 import.meta.main 支持（Node 22.18.0+ / 24.2.0+），请核对 Node 版本与 DSH CLI 路径'
 
 async function probeDshVersionAsync(cli, { signal, deadlineMs }) {
   const res = await runAsyncDsh(cli, ['--version'], {
@@ -358,10 +375,26 @@ async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs }) {
   }
 }
 
-function mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut }) {
+function mergeDiagnoseResult({
+  resolvedDir,
+  targetPlugin,
+  dshVersion,
+  dshVersionHint = null,
+  fileRes,
+  dumpOut,
+}) {
   const checks = normalizeCheckList(fileRes.checks)
   const issues = fileRes.issues.map(String)
   const notes = fileRes.notes.map(String)
+  if (dshVersionHint) {
+    notes.push(`dsh-version hint: ${dshVersionHint}`)
+    checks.push({
+      status: 'warn',
+      name: 'dsh-version',
+      detail: dshVersionHint,
+      fix: 'Check Node version (^24.22.3 || >=26.13.1) and DSH_CLI path',
+    })
+  }
   for (const w of dumpOut.dumpWarnings) {
     issues.push(w)
     checks.push({
@@ -402,12 +435,18 @@ function mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, d
 
 async function resolveDiagnoseCliAndVersion(explicitCli, wantDump, { env, signal, deadlineMs }) {
   if (!explicitCli && !wantDump) {
-    return { cliInfo: { cli: null, found: false, source: 'none' }, dshVersion: null }
+    return {
+      cliInfo: { cli: null, found: false, source: 'none' },
+      dshVersion: null,
+      dshVersionHint: null,
+    }
   }
   const cliInfo = resolveExistingDshCli(explicitCli, { env })
-  if (!cliInfo.found || !cliInfo.cli) return { cliInfo, dshVersion: null }
+  if (!cliInfo.found || !cliInfo.cli) {
+    return { cliInfo, dshVersion: null, dshVersionHint: null }
+  }
   const v = await probeDshVersionAsync(cliInfo.cli, { signal, deadlineMs })
-  return { cliInfo, dshVersion: v.ok ? v.version : null }
+  return { cliInfo, dshVersion: v.ok ? v.version : null, dshVersionHint: v.hint || null }
 }
 
 /** 异步只读诊断目标 DSH profile 目录与插件接线；多步探测共享同一个总超时 deadline。 */
@@ -431,11 +470,15 @@ export async function runDiagnose({
   const targetPlugin = optionalNonEmpty(plugin)
   const wantDump = Boolean(dump)
   const explicitCli = optionalNonEmpty(dshCli)
-  const { cliInfo, dshVersion } = await resolveDiagnoseCliAndVersion(explicitCli, wantDump, {
-    env,
-    signal,
-    deadlineMs,
-  })
+  const { cliInfo, dshVersion, dshVersionHint } = await resolveDiagnoseCliAndVersion(
+    explicitCli,
+    wantDump,
+    {
+      env,
+      signal,
+      deadlineMs,
+    },
+  )
 
   const profPkg = readJson(join(resolvedDir, 'package.json'))
   if (!profPkg?.dsh?.profile) {
@@ -444,6 +487,7 @@ export async function runDiagnose({
       targetPlugin,
       profPkg,
       dshVersion,
+      dshVersionHint,
       dump: wantDump,
     })
   }
@@ -452,7 +496,14 @@ export async function runDiagnose({
   const dumpOut = wantDump
     ? await runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs })
     : { dumpStatus: 'not_requested', dumpReason: null, dumpWarnings: [] }
-  return mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut })
+  return mergeDiagnoseResult({
+    resolvedDir,
+    targetPlugin,
+    dshVersion,
+    dshVersionHint,
+    fileRes,
+    dumpOut,
+  })
 }
 
 /** 校验插件包目录的 npm 发布与 DSH bundle 契约；Agent 工具固定 pack=false（纯 FS 只读），附带安全体检摘要。 */

@@ -18,8 +18,11 @@ import {
   resolveE2eCliBin,
   summarizeReleaseReadiness,
 } from './plan.mjs'
+import { assertOfficialToolDefinition } from './tool-contract.mjs'
 
 const UI_LOG_LIMIT = 64 * 1024
+const SILENT_EMPTY_EXIT_HINT =
+  'dsh CLI 退出码 0 但无输出——可能原因包括当前 Node 版本未满足 DSH engines.node（^24.22.3 || >=26.13.1）或运行时缺少 import.meta.main 支持（Node 22.18.0+ / 24.2.0+），请核对 Node 版本与 DSH CLI 路径'
 
 function minimalWorkerEnv(extra = {}) {
   const keep = [
@@ -36,6 +39,8 @@ function minimalWorkerEnv(extra = {}) {
     'NODE_ENV',
     'DSH_CLI',
     'DSH_E2E_CHANNEL',
+    'DSH_E2E_DRY_RUN',
+    'DSH_E2E_NO_SWEEP',
   ]
   const out = {}
   for (const k of keep) {
@@ -205,41 +210,6 @@ function resolveHostEntryPath(targetDir, pkg) {
   return existsSync(abs) ? abs : null
 }
 
-function isPlainObject(value) {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
-}
-
-/** 校验官方 DSH tools.register 必填契约（parameters + output.{schema,render} + execute），不合规则直接抛 TypeError。 */
-function assertOfficialToolDefinition(def) {
-  if (!isPlainObject(def)) {
-    throw new TypeError('tools.register requires a tool definition object')
-  }
-  if (typeof def.name !== 'string' || !def.name.trim()) {
-    throw new TypeError('tools.register requires a non-empty string "name"')
-  }
-  if (typeof def.description !== 'string' || !def.description.trim()) {
-    throw new TypeError(`Tool "${def.name}" requires a non-empty string "description"`)
-  }
-  if (!isPlainObject(def.parameters)) {
-    const hint = isPlainObject(def.inputSchema)
-      ? ' (found legacy "inputSchema"; DSH expects "parameters")'
-      : ''
-    throw new TypeError(`Tool "${def.name}" requires an object "parameters" schema${hint}`)
-  }
-  if (typeof def.execute !== 'function') {
-    throw new TypeError(`Tool "${def.name}" requires an "execute" function`)
-  }
-  if (
-    !isPlainObject(def.output) ||
-    !isPlainObject(def.output.schema) ||
-    typeof def.output.render !== 'function'
-  ) {
-    throw new TypeError(
-      `Tool "${def.name}" requires "output: { schema: object, render: function }"`,
-    )
-  }
-}
-
 async function probeHostActivation(targetDir, pkg) {
   const entryPath = resolveHostEntryPath(targetDir, pkg)
   if (!entryPath) {
@@ -250,13 +220,16 @@ async function probeHostActivation(targetDir, pkg) {
       registeredTools: [],
       registeredSkillProviders: [],
       registeredRoutes: [],
+      warnings: [],
       disposedCleanly: false,
     }
   }
 
   const registeredTools = []
+  const registeredToolNames = new Set()
   const registeredSkillProviders = []
   const registeredRoutes = []
+  const warnings = []
   const disposers = []
 
   const spyCtx = {
@@ -274,9 +247,14 @@ async function probeHostActivation(targetDir, pkg) {
     },
     tools: {
       register(def) {
-        assertOfficialToolDefinition(def)
-        registeredTools.push(def.name.trim())
-        return () => {}
+        const toolWarnings = assertOfficialToolDefinition(def, registeredToolNames)
+        const name = def.name.trim()
+        registeredToolNames.add(name)
+        registeredTools.push(name)
+        if (toolWarnings.length > 0) warnings.push(...toolWarnings)
+        return () => {
+          registeredToolNames.delete(name)
+        }
       },
     },
     skills: {
@@ -309,6 +287,7 @@ async function probeHostActivation(targetDir, pkg) {
         registeredTools,
         registeredSkillProviders,
         registeredRoutes,
+        warnings,
         disposedCleanly: false,
       }
     }
@@ -330,6 +309,7 @@ async function probeHostActivation(targetDir, pkg) {
       registeredTools,
       registeredSkillProviders,
       registeredRoutes,
+      warnings,
       disposedCleanly,
     }
   } catch (err) {
@@ -340,6 +320,7 @@ async function probeHostActivation(targetDir, pkg) {
       registeredTools,
       registeredSkillProviders,
       registeredRoutes,
+      warnings,
       disposedCleanly: false,
     }
   }
@@ -389,6 +370,13 @@ async function cleanupIsolatedVerifyHome(isolatedMod, tempHome) {
   if (!tempHome) return { status: 'skipped', detail: 'No temporary DSH_HOME created' }
   try {
     const res = await isolatedMod.safeRemoveHome(tempHome, { reason: 'toolchain-verify' })
+    if (res && res.dryRun === true) {
+      return {
+        status: 'planned',
+        home: tempHome,
+        detail: 'Temporary DSH_HOME cleanup planned only (DSH_E2E_DRY_RUN=1); directory preserved',
+      }
+    }
     if (res && (res.removed === true || res.reason === 'missing')) {
       return { status: 'passed', detail: 'Temporary DSH_HOME cleaned up via safeRemoveHome' }
     }
@@ -533,6 +521,22 @@ function buildProfileCheckStatus(diag, dumpRes, dumpOk, expectedRowFound) {
 }
 
 function evaluateDumpProbeResult(diag, dumpRes, pkgName) {
+  const stdoutTrim = String(dumpRes.stdout || '').trim()
+  const stderrTrim = String(dumpRes.stderr || '').trim()
+  if (dumpRes.status === 0 && !stdoutTrim && !stderrTrim) {
+    const detail = `\`dsh --dump-config\` exited 0 with empty output. ${SILENT_EMPTY_EXIT_HINT}`
+    return {
+      runtime: { status: 'failed', detail },
+      profileCheck: {
+        status: 'failed',
+        diagnoseIssueCount: diag.issues.length,
+        diagnoseIssues: diag.issues,
+        dumpExitCode: dumpRes.status,
+        expectedRowFound: 'unknown',
+        detail,
+      },
+    }
+  }
   const dumpCombined = [dumpRes.stdout, dumpRes.stderr].filter(Boolean).join('\n')
   const hasFatalError =
     /\b(SyntaxError|ReferenceError|TypeError|ERR_MODULE_NOT_FOUND|Cannot find module)\b/.test(
@@ -739,6 +743,7 @@ async function runLoadStage(targetDir, dshCli, deadlineMs, unitStageResult, sign
         registeredTools: hostProbe.registeredTools,
         registeredSkillProviders: hostProbe.registeredSkillProviders,
         registeredRoutes: hostProbe.registeredRoutes,
+        warnings: hostProbe.warnings || [],
         profileCheck: runtimeProbe.profileCheck,
         error: hostProbe.error,
       },
@@ -748,45 +753,49 @@ async function runLoadStage(targetDir, dshCli, deadlineMs, unitStageResult, sign
   }
 }
 
-async function runE2eStage(targetDir, deadlineMs, signal) {
+function buildE2eUnsupported(started, detail) {
+  return {
+    stage: 'e2e',
+    level: 'V3',
+    status: 'unsupported',
+    durationMs: Date.now() - started,
+    detail,
+    output: '',
+    truncated: false,
+  }
+}
+
+function classifyExecError(err) {
+  if (err?.name === 'AbortError') return 'cancelled'
+  if (err?.code === 'ETIMEDOUT') return 'timed_out'
+  return 'failed'
+}
+
+async function runE2eStage(targetDir, dshCli, deadlineMs, signal) {
   const started = Date.now()
   const cfgName = findE2eConfigFile(targetDir)
   if (!cfgName) {
-    return {
-      stage: 'e2e',
-      level: 'V3',
-      status: 'unsupported',
-      durationMs: Date.now() - started,
-      detail: 'No dsh-e2e.config.mjs or e2e.config.mjs found (run `init --profile e2e`)',
-      output: '',
-      truncated: false,
-    }
+    return buildE2eUnsupported(
+      started,
+      'No dsh-e2e.config.mjs or e2e.config.mjs found (run `init --profile e2e`)',
+    )
   }
   const e2eCli = resolveE2eCliBin(targetDir)
   if (!e2eCli.resolvable || !e2eCli.binPath) {
-    return {
-      stage: 'e2e',
-      level: 'V3',
-      status: 'unsupported',
-      durationMs: Date.now() - started,
-      detail: 'dsh-plugin-e2e is not installed in target workspace',
-      output: '',
-      truncated: false,
-    }
+    return buildE2eUnsupported(started, 'dsh-plugin-e2e is not installed in target workspace')
   }
+  const e2eArgs = [e2eCli.binPath, 'run', '--config', cfgName]
+  const channel = String(process.env.DSH_E2E_CHANNEL || '').trim()
+  if (channel) e2eArgs.push('--channel', channel)
   try {
-    const res = await runAsyncCommand(
-      process.execPath,
-      [e2eCli.binPath, 'run', '--config', cfgName],
-      {
-        cwd: targetDir,
-        timeoutMs: Math.min(180000, remainingBudget(deadlineMs)),
-        env: minimalWorkerEnv(),
-        replaceEnv: true,
-        signal,
-        detached: false,
-      },
-    )
+    const res = await runAsyncCommand(process.execPath, e2eArgs, {
+      cwd: targetDir,
+      timeoutMs: Math.min(180000, remainingBudget(deadlineMs)),
+      env: minimalWorkerEnv(dshCli ? { DSH_CLI: dshCli } : {}),
+      replaceEnv: true,
+      signal,
+      detached: false,
+    })
     const trimmed = trimLog([res.stdout, res.stderr].filter(Boolean).join('\n').trim())
     return {
       stage: 'e2e',
@@ -803,12 +812,7 @@ async function runE2eStage(targetDir, deadlineMs, signal) {
     return {
       stage: 'e2e',
       level: 'V3',
-      status:
-        err?.name === 'AbortError'
-          ? 'cancelled'
-          : err?.code === 'ETIMEDOUT'
-            ? 'timed_out'
-            : 'failed',
+      status: classifyExecError(err),
       durationMs: Date.now() - started,
       configFile: cfgName,
       detail: err?.message || String(err),
@@ -838,7 +842,7 @@ async function executeRequestedStages(stages, { targetDir, dshCli, deadlineMs, s
     static: () => runStaticStage(targetDir, dshCli, deadlineMs, signal),
     unit: () => runUnitStage(targetDir, deadlineMs, signal),
     load: () => runLoadStage(targetDir, dshCli, deadlineMs, results.unit || null, signal),
-    e2e: () => runE2eStage(targetDir, deadlineMs, signal),
+    e2e: () => runE2eStage(targetDir, dshCli, deadlineMs, signal),
   }
   for (const name of ['static', 'unit', 'load', 'e2e']) {
     if (signal?.aborted) break

@@ -106,14 +106,19 @@ function runListPrototypesAction(args, baseCwd) {
     valid: p.valid,
     hasClientEntry: p.hasClientEntry,
   }))
+  const hasExplicitDir = typeof args.dir === 'string' && args.dir.trim().length > 0
+  const wsFlag = hasExplicitDir ? ` --workspace ${JSON.stringify(listing.workspaceDir)}` : ''
+  const firstSlug = prototypes.length
+    ? prototypes[0].id.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'plugin'
+    : 'plugin'
   return {
     ok: true,
     action: 'list_prototypes',
     target: listing.workspaceDir,
     summary: `Found ${prototypes.length} Create Mode prototype(s) in ${listing.prototypesRoot}`,
     recommendedCommand: prototypes.length
-      ? `npx dsh-plugin-toolchain graduate ${prototypes[0].id} --dir ./dsh-${prototypes[0].id} --dry-run`
-      : 'npx dsh-plugin-toolchain graduate --list',
+      ? `npx dsh-plugin-toolchain graduate ${JSON.stringify(prototypes[0].id)}${wsFlag} --dir ./dsh-${firstSlug} --dry-run`
+      : `npx dsh-plugin-toolchain graduate --list${wsFlag}`,
     fileCount: 0,
     conflictCount: 0,
     warningCount: 0,

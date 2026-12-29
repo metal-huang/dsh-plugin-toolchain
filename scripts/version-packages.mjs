@@ -22,4 +22,5 @@ function run(command, args) {
 }
 
 run('pnpm', ['exec', 'changeset', 'version'])
+run(process.execPath, [join(ROOT, 'scripts', 'sync-fallback-versions.mjs')])
 run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'])

@@ -1,6 +1,6 @@
 // 发布体检：读包目录，检查"能不能发/发得好不好"及离线安全夹带风险。返回 {checks, errors, warnings, security}。
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { clientEntryPath } from 'dsh-plugin-compat'
 import { inspectPackageSecurity } from './security.mjs'
@@ -289,6 +289,7 @@ function findPosixNoopShell() {
 }
 
 function runBundledPacklistSync(dir) {
+  const absDir = resolve(dir)
   const npmPkgDir = join(dirname(process.execPath), 'node_modules', 'npm')
   if (!existsSync(join(npmPkgDir, 'package.json'))) return null
   const script = [
@@ -305,12 +306,12 @@ function runBundledPacklistSync(dir) {
     '})().catch((e) => { process.stderr.write(String(e?.message || e)); process.exit(1); });',
   ].join('\n')
   const r = spawnSync(process.execPath, ['-e', script], {
-    cwd: dir,
+    cwd: absDir,
     encoding: 'utf8',
     env: {
       ...process.env,
       DSH_PC_NPM_PKG: join(npmPkgDir, 'package.json'),
-      DSH_PC_TARGET_DIR: dir,
+      DSH_PC_TARGET_DIR: absDir,
     },
   })
   if (r.status !== 0) return null
@@ -322,9 +323,10 @@ function runBundledPacklistSync(dir) {
   }
 }
 
-function recordPackedEntries(dir, targets, packed, add) {
+function recordPackedEntries(dir, targets, packed, add, mode = 'npm-pack') {
   const n = packed.length
-  add('ok', 'npm pack --dry-run', '可打包' + (n ? '，' + n + ' 个文件' : ''))
+  const prefix = mode === 'packlist-fallback' ? '可打包（packlist 零脚本回退）' : '可打包'
+  add('ok', 'npm pack --dry-run', prefix + (n ? '，' + n + ' 个文件' : ''))
   const missing = entriesMissingFromTarball(targets, packed, dir)
   if (missing.length) {
     for (const [label, want] of missing) {
@@ -355,7 +357,12 @@ function trySafeLegacyPack(dir, pkg, targets, noopShell, add) {
   const npmMajor = detectNpmMajorVersion()
   if (npmMajor !== null && npmMajor >= 11) return { handled: false, packed: null }
   const safeFiles = runBundledPacklistSync(dir)
-  if (safeFiles) return { handled: true, packed: recordPackedEntries(dir, targets, safeFiles, add) }
+  if (safeFiles) {
+    return {
+      handled: true,
+      packed: recordPackedEntries(dir, targets, safeFiles, add, 'packlist-fallback'),
+    }
+  }
   add(
     'error',
     'npm pack --dry-run',

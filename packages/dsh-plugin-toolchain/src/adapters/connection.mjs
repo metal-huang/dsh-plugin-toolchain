@@ -14,6 +14,17 @@ export const CONNECTION_ROUTES = Object.freeze({
 
 const MAX_CONCURRENT_STATIC_OPS = 4
 
+const WIN_ABS_PATH_RE = /[A-Za-z]:[\\/][^\s"'`)\],;]+/g
+const UNC_PATH_RE = /\\\\[^\s"'`)\],;]+/g
+const POSIX_ABS_PATH_RE = /(^|[\s"'(\[:=])\/(?:[^\s"'`)\],;]+\/)+[^\s"'`)\],;]*/g
+
+export function redactHostPaths(message) {
+  return String(message ?? '')
+    .replace(WIN_ABS_PATH_RE, '<redacted-path>')
+    .replace(UNC_PATH_RE, '<redacted-path>')
+    .replace(POSIX_ABS_PATH_RE, '$1<redacted-path>')
+}
+
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -91,7 +102,10 @@ export function registerConnectionRoutes(ctx, service) {
       return jsonResponse(data, 200)
     } catch (err) {
       const status = err?.name === 'AbortError' ? 499 : 400
-      return jsonResponse({ ok: false, error: err?.message || String(err) }, status)
+      return jsonResponse(
+        { ok: false, error: redactHostPaths(err?.message || String(err)) },
+        status,
+      )
     } finally {
       inflightStatic -= 1
     }

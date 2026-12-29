@@ -36,6 +36,10 @@ window.__ModuleLoader__.load({
       riskIncomplete: 'Incomplete scan',
       riskError: 'Check failed',
       devHeading: 'Plugin Development',
+      workspaceLabel: 'Workspace',
+      runInWorkspace: 'Run in workspace:',
+      planConflictsTitle: 'Conflicts detected (command blocked until resolved):',
+      planWarningsTitle: 'Warnings:',
       modeInspect: 'Inspect Workspace Plugin',
       modeCreate: 'Create New Project',
       modeGraduate: 'Graduate Create-Mode Prototype',
@@ -67,6 +71,10 @@ window.__ModuleLoader__.load({
       riskIncomplete: '检查不完整',
       riskError: '检查失败',
       devHeading: '插件开发',
+      workspaceLabel: '工作区',
+      runInWorkspace: '在工作区目录执行：',
+      planConflictsTitle: '检测到目标冲突（解决前暂不可直接执行）：',
+      planWarningsTitle: '注意事项：',
       modeInspect: '检查工作区插件',
       modeCreate: '新建工程计划',
       modeGraduate: '导出创造模式原型',
@@ -364,14 +372,16 @@ window.__ModuleLoader__.load({
           .finally(() => setDevBusy(false))
       }
 
-      const loadPrototypes = () => {
-        if (!selectedWs || devBusy) return
+      const loadPrototypes = (wsIdOverride) => {
+        const targetWs = wsIdOverride !== undefined ? wsIdOverride : selectedWs
+        if (!targetWs) return
         setDevBusy(true)
         setDevErr(null)
-        postJson(ROUTES.prototypes, { workspaceId: selectedWs }, abortRef.current?.signal)
+        postJson(ROUTES.prototypes, { workspaceId: targetWs }, abortRef.current?.signal)
           .then((res) => {
-            setPrototypes(res.prototypes || [])
-            if (res.prototypes?.length) setSelectedProto(res.prototypes[0].id)
+            const list = res.prototypes || []
+            setPrototypes(list)
+            setSelectedProto(list.length ? list[0].id : '')
           })
           .catch((e) => setDevErr(e.message || String(e)))
           .finally(() => setDevBusy(false))
@@ -380,6 +390,82 @@ window.__ModuleLoader__.load({
       const workspaces = overview?.workspaces || []
       const projects = overview?.projects || []
       const recent = overview?.recentReports || []
+      const wsLabelById = Object.fromEntries(workspaces.map((w) => [w.workspaceId, w.label]))
+      const activeWsLabel = wsLabelById[selectedWs] || ''
+
+      const handleWorkspaceChange = (nextWsId) => {
+        setSelectedWs(nextWsId)
+        setPrototypes([])
+        setSelectedProto('')
+        setPlanPreview(null)
+        setDevErr(null)
+        const matchingProj = projects.find((p) => p.workspaceId === nextWsId)
+        if (matchingProj) setSelectedProj(matchingProj.projectId)
+        if (devMode === 'graduate') loadPrototypes(nextWsId)
+      }
+
+      const renderPlanPreviewDetails = (plan) => {
+        const conflicts = plan.conflicts || []
+        const warnings = plan.warnings || []
+        const blocked = plan.ok === false || conflicts.length > 0
+        const wsLabel = plan.workspaceLabel || activeWsLabel
+        return [
+          wsLabel
+            ? h(
+                'p',
+                { key: 'ws', 'data-testid': 'toolchain-plan-workspace', style: styles.muted },
+                `${t('runInWorkspace')} ${wsLabel}`,
+              )
+            : null,
+          blocked
+            ? h(
+                'div',
+                {
+                  key: 'conflicts',
+                  'data-testid': 'toolchain-plan-conflicts',
+                  role: 'alert',
+                  style: {
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--dsw-alias-status-danger-text, #ef4444)',
+                    background: 'var(--dsw-alias-status-danger-bg, rgba(239,68,68,0.12))',
+                    fontSize: '12px',
+                  },
+                },
+                h('strong', null, t('planConflictsTitle')),
+                h(
+                  'ul',
+                  { style: { margin: '4px 0 0', paddingLeft: '18px' } },
+                  conflicts.map((c, idx) =>
+                    h('li', { key: `${c.path}-${idx}` }, `${c.path}: ${c.reason}`),
+                  ),
+                ),
+              )
+            : h(
+                'pre',
+                { key: 'cmd', 'data-testid': 'toolchain-plan-command', style: styles.code },
+                plan.recommendedCommand,
+              ),
+          warnings.length > 0
+            ? h(
+                'div',
+                {
+                  key: 'warnings',
+                  'data-testid': 'toolchain-plan-warnings',
+                  style: { ...styles.muted, fontSize: '12px' },
+                },
+                h('strong', null, t('planWarningsTitle')),
+                h(
+                  'ul',
+                  { style: { margin: '4px 0 0', paddingLeft: '18px' } },
+                  warnings.map((w, idx) =>
+                    h('li', { key: `${w.code || idx}-${idx}` }, `[${w.code}] ${w.detail}`),
+                  ),
+                ),
+              )
+            : null,
+        ]
+      }
 
       return h(
         'div',
@@ -484,6 +570,37 @@ window.__ModuleLoader__.load({
               t('modeGraduate'),
             ),
           ),
+          workspaces.length > 0
+            ? h(
+                'div',
+                { style: styles.row },
+                h(
+                  'label',
+                  {
+                    htmlFor: 'toolchain-ws-select',
+                    style: { ...styles.muted, fontWeight: 600 },
+                  },
+                  t('workspaceLabel'),
+                ),
+                h(
+                  'select',
+                  {
+                    id: 'toolchain-ws-select',
+                    'data-testid': 'toolchain-workspace-select',
+                    value: selectedWs,
+                    style: styles.input,
+                    onChange: (e) => handleWorkspaceChange(e.target.value),
+                  },
+                  workspaces.map((w) =>
+                    h(
+                      'option',
+                      { key: w.workspaceId, value: w.workspaceId },
+                      w.hasCreatedPrototypes ? `${w.label} [prototypes]` : w.label,
+                    ),
+                  ),
+                ),
+              )
+            : null,
           workspaces.length === 0
             ? h(
                 'div',
@@ -511,15 +628,24 @@ window.__ModuleLoader__.load({
                       {
                         value: selectedProj,
                         style: styles.input,
-                        onChange: (e) => setSelectedProj(e.target.value),
+                        onChange: (e) => {
+                          const nextProj = e.target.value
+                          setSelectedProj(nextProj)
+                          const hit = projects.find((p) => p.projectId === nextProj)
+                          if (hit && hit.workspaceId && hit.workspaceId !== selectedWs) {
+                            setSelectedWs(hit.workspaceId)
+                          }
+                        },
                       },
-                      projects.map((p) =>
-                        h(
+                      projects.map((p) => {
+                        const wsTag = wsLabelById[p.workspaceId]
+                        const loc = wsTag ? `${wsTag}/${p.label}` : p.label
+                        return h(
                           'option',
                           { key: p.projectId, value: p.projectId },
-                          `${p.name} (${p.label})`,
-                        ),
-                      ),
+                          `${p.name} (${loc})`,
+                        )
+                      }),
                     ),
                     h(
                       'button',
@@ -640,7 +766,7 @@ window.__ModuleLoader__.load({
                             { style: styles.muted },
                             `${planPreview.files.length} files · target: ${planPreview.target}`,
                           ),
-                          h('pre', { style: styles.code }, planPreview.recommendedCommand),
+                          ...renderPlanPreviewDetails(planPreview),
                         )
                       : null,
                   )
@@ -659,6 +785,7 @@ window.__ModuleLoader__.load({
                           h(
                             'select',
                             {
+                              'data-testid': 'toolchain-prototype-select',
                               value: selectedProto,
                               style: styles.input,
                               onChange: (e) => setSelectedProto(e.target.value),
@@ -701,7 +828,7 @@ window.__ModuleLoader__.load({
                             { style: styles.muted },
                             `${planPreview.oldPackageName} -> ${planPreview.packageName} · ${planPreview.files.length} files · ${planPreview.unresolvedReferences.length} unresolved ref(s)`,
                           ),
-                          h('pre', { style: styles.code }, planPreview.recommendedCommand),
+                          ...renderPlanPreviewDetails(planPreview),
                         )
                       : null,
                   ),

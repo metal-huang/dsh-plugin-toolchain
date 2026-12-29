@@ -1,10 +1,21 @@
 ---
 'dsh-isolated-env': patch
+'dsh-llm-mock': patch
+'dsh-plugin-bench': patch
 'dsh-plugin-compat': patch
+'dsh-plugin-diagnose': patch
+'dsh-plugin-e2e': patch
+'dsh-plugin-gate-kit': patch
 'dsh-plugin-publish-check': patch
+'dsh-plugin-repro': patch
 'dsh-plugin-scaffold-kit': minor
+'dsh-plugin-testkit': patch
 'dsh-plugin-toolchain': minor
+'dsh-plugin-ui-actions': patch
+'dsh-session-assert': patch
 ---
+
+- All 14 packages: align `dshTestedOn` to `["0.2.2-rc.5", "0.2.3-alpha.2", "0.3.0-rc.4", "0.4.0-rc.1"]` after live `@deepseek-ai/dsh@0.4.0-rc.1` verification.
 
 - `dsh-isolated-env`: add actionable Node version diagnostic when `dsh` exits 0 with empty output (`import.meta.main` requirement for DSH 0.3+/0.4+), document `keepHome` `workspace.json` v3 non-downgrade note for `0.4.0-rc.1`, and update `dshTestedOn`.
 - `dsh-plugin-compat`: add `0.4.0-rc.1` to `dshTestedOn` and surface actionable Node version diagnostic when `dsh --version` exits 0 with empty stdout/stderr.

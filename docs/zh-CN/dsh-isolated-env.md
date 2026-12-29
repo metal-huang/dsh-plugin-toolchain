@@ -197,7 +197,7 @@ npx dsh-isolated-env reset-slots                           # 只回收死槽/符
 |---|---|
 | Node | **>= 22.15.0** |
 | `engines.dsh` | `>= 0.2.2-rc.5` |
-| `dshTestedOn` | `0.2.2-rc.5`、`0.2.3-alpha.2` |
+| `dshTestedOn` | `0.2.2-rc.5`、`0.2.3-alpha.2`、`0.3.0-rc.4`、`0.4.0-rc.1` |
 | DSH 运行时 | 必需。设 `DSH_CLI`，或 PATH 上有 `dsh`。不需要 DSH 源码树 |
 
 ## 注意事项与坑

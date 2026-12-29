@@ -70,7 +70,12 @@ import {
   planGraduate,
   resolvePrototypePackageDir,
 } from './project/graduate.mjs'
-import { applyProjectPlan, toPublicProjectPlan, validatePackageName } from './project/plan.mjs'
+import {
+  applyProjectPlan,
+  isCaseInsensitivePlatform,
+  toPublicProjectPlan,
+  validatePackageName,
+} from './project/plan.mjs'
 import {
   ISOLATION_BOUNDARY_NOTE,
   VERIFY_STAGES,
@@ -96,15 +101,22 @@ function attachOptionalService(ctx, serviceName, mount) {
   if (ctx[serviceName]) mount(ctx)
 }
 
+function isValidWorkspaceDirPath(value) {
+  return typeof value === 'string' && value.trim().length > 0 && isFullAbsolutePath(value)
+}
+
 function collectEnvResourceDirs(envs, envId) {
   if (typeof envs.get !== 'function') return []
   try {
     const resources = envs.get(envId)?.resources
     if (!Array.isArray(resources)) return []
-    return resources
-      .filter((res) => res?.kind === 'dir' && typeof res.path === 'string')
-      .map((res) => res.path.trim())
-      .filter(Boolean)
+    const dirs = []
+    for (const res of resources) {
+      try {
+        if (res?.kind === 'dir' && isValidWorkspaceDirPath(res.path)) dirs.push(res.path)
+      } catch {}
+    }
+    return dirs
   } catch {
     return []
   }
@@ -114,40 +126,46 @@ function readEnvMainDirectory(envs, envId) {
   if (typeof envs.mainDirectory !== 'function') return []
   try {
     const mainDir = envs.mainDirectory(envId)
-    return typeof mainDir === 'string' && mainDir.trim() ? [mainDir.trim()] : []
+    return isValidWorkspaceDirPath(mainDir) ? [mainDir] : []
   } catch {
     return []
   }
 }
 
-function collectWorkspaceDirsFromEnv(reg, ws) {
-  const envId = typeof ws?.defaultEnvironmentId === 'string' ? ws.defaultEnvironmentId.trim() : ''
-  const envs = reg?.environments
-  if (!envId || !envs) return []
-  const resourceDirs = collectEnvResourceDirs(envs, envId)
-  return resourceDirs.length > 0 ? resourceDirs : readEnvMainDirectory(envs, envId)
+function extractWorkspaceDirs(reg, ws) {
+  try {
+    const rawEnvId = ws?.defaultEnvironmentId
+    const envId = typeof rawEnvId === 'string' && rawEnvId.trim() ? rawEnvId.trim() : ''
+    const envs = reg?.environments
+    if (envId && envs) {
+      const resourceDirs = collectEnvResourceDirs(envs, envId)
+      const envDirs = resourceDirs.length > 0 ? resourceDirs : readEnvMainDirectory(envs, envId)
+      if (envDirs.length > 0) return envDirs
+    }
+    const legacy = ws?.path
+    return isValidWorkspaceDirPath(legacy) ? [legacy] : []
+  } catch {
+    return []
+  }
 }
 
 function readAuthorizedWorkspacePaths(scope) {
   const dirs = []
   const seen = new Set()
+  const foldCase = isCaseInsensitivePlatform()
   const addDir = (p) => {
-    if (typeof p !== 'string') return
-    const trimmed = p.trim()
-    if (!trimmed || seen.has(trimmed)) return
-    seen.add(trimmed)
-    dirs.push(trimmed)
+    if (!isValidWorkspaceDirPath(p)) return
+    const key = foldCase ? p.toLowerCase() : p
+    if (seen.has(key)) return
+    seen.add(key)
+    dirs.push(p)
   }
   try {
     const reg = typeof scope?.get === 'function' ? scope.get('workspaceRegistry') : null
     if (reg && typeof reg.list === 'function') {
-      for (const ws of reg.list() || []) {
-        const envDirs = collectWorkspaceDirsFromEnv(reg, ws)
-        if (envDirs.length > 0) {
-          for (const d of envDirs) addDir(d)
-        } else {
-          addDir(ws?.path)
-        }
+      const list = reg.list() || []
+      for (const ws of list) {
+        for (const d of extractWorkspaceDirs(reg, ws)) addDir(d)
       }
     }
   } catch {}

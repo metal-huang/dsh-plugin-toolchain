@@ -3,6 +3,7 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -14,6 +15,7 @@ jobs:
       - run: pnpm run check
   e2e-selfcheck:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +27,11 @@ jobs:
         with:
           node-version: 24
           cache: 'pnpm'
+      - name: Verify Node >= 24.22.3 (DSH 0.4+ runtime requirement)
+        run: >-
+          node -e "const [maj,min,pat]=process.versions.node.split('.').map(Number);
+          if(maj<24||(maj===24&&(min<22||(min===22&&pat<3)))){console.error('Node >= 24.22.3 required, got',process.versions.node);process.exit(1)}
+          console.log('Node runtime ok:', process.versions.node)"
       - run: pnpm install --frozen-lockfile
       - run: npm install --prefix /tmp/dsh-cli --no-audit --no-fund @deepseek-ai/dsh@${{ matrix.dsh_version }}
       - run: google-chrome --version
@@ -45,3 +52,12 @@ jobs:
           DSH_CLI: /tmp/dsh-cli/node_modules/.bin/dsh
           DSH_E2E_CHANNEL: chrome
         run: node gate/toolchain-ui-e2e.mjs
+      - name: Emit sanitized failure diagnostic summary
+        if: failure()
+        run: |
+          echo "=== Failure Diagnostic Summary (sanitized) ==="
+          echo "Node: $(node -v)"
+          echo "pnpm: $(pnpm -v)"
+          echo "DSH target: ${{ matrix.dsh_version }}"
+          /tmp/dsh-cli/node_modules/.bin/dsh --version || true
+          google-chrome --version || true

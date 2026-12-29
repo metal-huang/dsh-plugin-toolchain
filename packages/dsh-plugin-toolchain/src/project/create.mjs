@@ -1,7 +1,6 @@
 // `create` 工程规划与落盘：合并 dsh-plugin-scaffold-kit 三模板与 bootstrap 分档依赖，
 // 统一使用 dsh-e2e.config.mjs，彻底消除双配置与多包命令断层。
 
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DEFAULT_SLOT,
@@ -13,9 +12,12 @@ import { BOOTSTRAP_PROFILES, getTierPackageSpec } from '../bootstrap.mjs'
 import { resolveTargetDir } from '../tools.mjs'
 import {
   applyProjectPlan,
+  assertDestinationRootSafe,
   assertValidProfile,
   buildFileChange,
   checkDestPackageConflict,
+  findSymlinkInTargetTree,
+  lstatOrNull,
   toPublicProjectPlan,
   validatePackageName,
 } from './plan.mjs'
@@ -56,6 +58,7 @@ function mergePackageJsonWithTier(rawPkgJson, profile) {
 }
 
 function collectCreateFilesAndConflicts(targetDir, mergedFiles, force) {
+  assertDestinationRootSafe(targetDir)
   const conflicts = checkDestPackageConflict(
     targetDir,
     force,
@@ -65,11 +68,19 @@ function collectCreateFilesAndConflicts(targetDir, mergedFiles, force) {
   const files = []
 
   for (const [relPath, content] of Object.entries(mergedFiles)) {
-    const exists = existsSync(join(targetDir, relPath))
-    if (exists && !force && relPath !== 'package.json') {
+    const symHit = findSymlinkInTargetTree(targetDir, relPath)
+    if (symHit && relPath !== 'package.json') {
+      conflicts.push({
+        path: relPath,
+        reason: 'Destination path traverses or targets a symbolic link (blocked even with --force)',
+        fatal: true,
+      })
+    }
+    const existing = lstatOrNull(join(targetDir, relPath))
+    if (existing !== null && !existing.isSymbolicLink() && !force && relPath !== 'package.json') {
       conflicts.push({ path: relPath, reason: 'File already exists at destination' })
     }
-    const operation = exists && force ? 'merge' : 'create'
+    const operation = existing !== null && force ? 'merge' : 'create'
     writes.push({ path: relPath, operation, content })
     files.push(buildFileChange({ path: relPath, operation, content }))
   }

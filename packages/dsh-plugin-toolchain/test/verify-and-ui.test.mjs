@@ -28,6 +28,9 @@ import {
 import {
   buildCleanBundleFixture,
   captureCli,
+  createStatefulVmClient,
+  findNodeByTestId,
+  flushMicrotasks,
   makeMockFetch,
   withTempDir,
   writeStubDshCli,
@@ -873,120 +876,6 @@ describe('Official Plugins-page Client UI (client.js) contract & budget', () => 
     assert.equal(dismissed, true)
   })
 })
-
-function findNodeByTestId(node, testId) {
-  if (!node || typeof node !== 'object') return null
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const hit = findNodeByTestId(child, testId)
-      if (hit) return hit
-    }
-    return null
-  }
-  if (node.props?.['data-testid'] === testId) return node
-  return findNodeByTestId(node.children || [], testId)
-}
-
-function createStatefulVmClient(routes) {
-  const code = readFileSync(join(PKG_DIR, 'client.js'), 'utf8')
-  let loaded = null
-  const states = []
-  const refs = []
-  const effectDeps = []
-  const cleanups = []
-  let sIdx = 0
-  let rIdx = 0
-  let eIdx = 0
-  let pendingEffects = []
-
-  const fakeReact = {
-    createElement(type, props, ...children) {
-      return { type, props: props || {}, children }
-    },
-    useState(init) {
-      const idx = sIdx++
-      if (!(idx in states)) states[idx] = typeof init === 'function' ? init() : init
-      return [
-        states[idx],
-        (val) => {
-          states[idx] = typeof val === 'function' ? val(states[idx]) : val
-        },
-      ]
-    },
-    useRef(init) {
-      const idx = rIdx++
-      if (!(idx in refs)) refs[idx] = { current: init }
-      return refs[idx]
-    },
-    useEffect(fn, deps) {
-      const idx = eIdx++
-      const prev = effectDeps[idx]
-      const changed =
-        !prev || !deps || prev.length !== deps.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        effectDeps[idx] = deps ? [...deps] : null
-        pendingEffects.push({ idx, fn })
-      }
-    },
-  }
-
-  const routeFetch = async (url, init = {}) => {
-    const pathname = new URL(String(url)).pathname
-    const route = routes.get(pathname)
-    if (!route)
-      return new Response(JSON.stringify({ ok: false, error: 'not found' }), { status: 404 })
-    return route.fetch(new Request(String(url), init))
-  }
-
-  vm.runInNewContext(code, {
-    window: { __ModuleLoader__: { load: (entry) => (loaded = entry) } },
-    document: { baseURI: 'http://127.0.0.1/' },
-    URL,
-    AbortController,
-    Request,
-    Response,
-    fetch: routeFetch,
-  })
-
-  const slotRegs = new Map()
-  const mod = loaded.factory((id) => (id === 'react' ? fakeReact : null))
-  mod.apply({
-    effect(fn) {
-      if (typeof fn === 'function') fn()
-    },
-    locale: { register: () => () => {}, bind: () => (k) => k },
-    slots: {
-      inject: (_n, fn) => fn(),
-      register: (meta, Comp) => slotRegs.set(meta.name, Comp),
-    },
-  })
-
-  return {
-    resetHooks() {
-      for (const c of cleanups) if (typeof c === 'function') c()
-      states.length = 0
-      refs.length = 0
-      effectDeps.length = 0
-      cleanups.length = 0
-    },
-    render(slotName, props) {
-      sIdx = 0
-      rIdx = 0
-      eIdx = 0
-      pendingEffects = []
-      const tree = slotRegs.get(slotName)(props)
-      for (const ef of pendingEffects) {
-        if (typeof cleanups[ef.idx] === 'function') cleanups[ef.idx]()
-        cleanups[ef.idx] = ef.fn()
-      }
-      return tree
-    },
-  }
-}
-
-async function flushMicrotasks() {
-  for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 10))
-}
 
 describe('Scoped npm audit -> ToolchainService cache -> zero-scan overview -> VM client exact install (P0-3 & P2-3)', () => {
   it('audits scoped @scope/demo-plugin (unpinned & pinned), hits cached overview with zero workspace scans, and passes exact install spec on click', async () => {

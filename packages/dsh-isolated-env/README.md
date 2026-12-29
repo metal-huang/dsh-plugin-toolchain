@@ -197,7 +197,7 @@ It only ever looks at names starting with `OWN_PREFIXES`. Prefix matching alone 
 |---|---|
 | Node | **>= 22.15.0** |
 | `engines.dsh` | `>= 0.2.2-rc.5` |
-| `dshTestedOn` | `0.2.2-rc.5`, `0.2.3-alpha.2` |
+| `dshTestedOn` | `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.3.0-rc.4`, `0.4.0-rc.1` |
 | DSH runtime | Required. Set `DSH_CLI`, or have `dsh` on `PATH`. No DSH source tree needed. |
 
 ## Notes and pitfalls

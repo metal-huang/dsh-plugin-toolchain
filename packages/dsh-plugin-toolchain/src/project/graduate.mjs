@@ -1,13 +1,20 @@
 // `graduate` 创造模式原型毕业器：将工作区 `.dsh-created-plugins/<id>` 中的官方原型无损导出为独立工程。
 // 严格原则：
-// 1. 只读取授权工作区的 `.dsh-created-plugins/`，绝不反向读写真实 profile 目录；
-// 2. 绝不原地修改原原型，绝不修改当前 DSH profile；
-// 3. 结构化迁移 package.json / cordis.patch.yml / __ModuleLoader__.load id，严禁盲目全局字符串替换；
-// 4. 其余文件出现旧包名/旧 rowId 命中时，以 unresolvedReferences 精确列出文件与行号交人工确认；
+// 1. 只读取授权工作区的 `.dsh-created-plugins/`（逐级 containment 校验），绝不反向读写真实 profile 目录；
+// 2. 绝不原地修改原原型，目标目录与源目录/子目录重叠或穿越符号链接时（含 --force）一律硬阻断；
+// 3. 损坏的 0.4.0 `bundle/` 目录绝不静默退回外层草稿根；
+// 4. 结构化迁移 JSON/流式/块状 `cordis.patch.yml` 及动态解析的 client 入口，未迁移成功则阻断；
 // 5. 默认保持 private: true，绝不未经确认替作者选择 MIT 许可证。
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from 'node:fs'
+import { extname, isAbsolute, join, resolve } from 'node:path'
 import { normalizeBundleId } from 'dsh-plugin-scaffold-kit'
 import {
   BOOTSTRAP_PROFILES,
@@ -17,11 +24,17 @@ import {
   renderMinimalE2eSpec,
 } from '../bootstrap.mjs'
 import { resolveTargetDir } from '../tools.mjs'
+import { migrateCordisPatch, resolveClientEntryRelPaths } from './patch-migrate.mjs'
 import {
   applyProjectPlan,
+  assertDestinationRootSafe,
   assertValidProfile,
   buildFileChange,
+  canonicalizeWithMissingTail,
+  findSymlinkInTargetTree,
+  isSameOrSubpath,
   isSymlinkOrReparse,
+  lstatOrNull,
   readFileTextSafe,
   toPublicProjectPlan,
   validatePackageName,
@@ -57,7 +70,22 @@ const TEXT_EXTS = new Set([
   '.txt',
 ])
 
+const CLIENT_SRC_REL_PATHS = [
+  ['src', 'client.js'],
+  ['src', 'client.jsx'],
+  ['src', 'client.tsx'],
+]
+const SOURCE_FILE_RE = /\.(?:[cm]?js|[jt]sx?|mjs)$/i
+const SAFE_CLI_TOKEN_RE = /^[A-Za-z0-9_./:@=-]+$/
+
+function quoteCliArg(value) {
+  const s = String(value ?? '')
+  return SAFE_CLI_TOKEN_RE.test(s) ? s : JSON.stringify(s)
+}
+
 function readJsonOrNull(filePath) {
+  const st = lstatOrNull(filePath)
+  if (!st || st.isSymbolicLink() || !st.isFile()) return null
   const raw = readFileTextSafe(filePath)
   if (!raw) return null
   try {
@@ -87,22 +115,18 @@ function evaluatePrototypeCompleteness({
   return { sourceComplete: 'unknown', buildReproducible: 'unknown' }
 }
 
-const CLIENT_SRC_REL_PATHS = [
-  ['src', 'client.js'],
-  ['src', 'client.jsx'],
-  ['src', 'client.tsx'],
-]
-
-const SOURCE_FILE_RE = /\.(?:[cm]?js|[jt]sx?|mjs)$/i
-
 function hasAnyExisting(dir, relPaths) {
-  return relPaths.some((parts) => existsSync(join(dir, ...parts)))
+  return relPaths.some((parts) => {
+    const st = lstatOrNull(join(dir, ...parts))
+    return Boolean(st && !st.isSymbolicLink())
+  })
 }
 
 function hasOuterWorkspaceSource(protoDir) {
   if (hasAnyExisting(protoDir, CLIENT_SRC_REL_PATHS)) return true
   const srcDir = join(protoDir, 'src')
-  if (!existsSync(srcDir) || isSymlinkOrReparse(srcDir)) return false
+  const st = lstatOrNull(srcDir)
+  if (!st || st.isSymbolicLink() || !st.isDirectory()) return false
   try {
     return readdirSync(srcDir, { withFileTypes: true }).some(
       (ent) => ent.isFile() && SOURCE_FILE_RE.test(ent.name),
@@ -112,31 +136,73 @@ function hasOuterWorkspaceSource(protoDir) {
   }
 }
 
+function checkManifestFile(filePath, label) {
+  const st = lstatOrNull(filePath)
+  if (st === null) return `${label} is missing`
+  if (st.isSymbolicLink()) return `${label} must be a regular file, not a symbolic link`
+  if (!st.isFile()) return `${label} is not a regular file`
+  return null
+}
+
 /**
  * 解析创造模式原型的真实包根目录：
- * - DSH 0.4.0+（PR #10659）将交付包放在 `<protoDir>/bundle/`，外层 `<protoDir>/` 为任务草稿区；
- * - DSH 0.3.x 放在 `<protoDir>/` 根目录。
- * 绝不穿越 symlink/reparse 指向外部目录。
+ * - DSH 0.4.0+（PR #10659）将交付包放在 `<protoDir>/bundle/`，外层 `<protoDir>/` 为草稿区；
+ * - 只要 `bundle` 条目存在即按 0.4.0 布局处理，损坏时返回 `deliveryLayout: 'broken-bundle'` 绝不静默退回 `root`；
+ * - 仅当 `bundle` 条目不存在时才按 DSH 0.3.x `root` 布局解析。
  */
 export function resolvePrototypePackageDir(protoDir) {
   const bundleDir = join(protoDir, 'bundle')
-  const bundlePkg = join(bundleDir, 'package.json')
-  if (existsSync(bundlePkg) && !isSymlinkOrReparse(bundleDir) && !isSymlinkOrReparse(bundlePkg)) {
-    return { packageDir: bundleDir, deliveryLayout: 'bundle' }
+  const bundleSt = lstatOrNull(bundleDir)
+  if (bundleSt !== null) {
+    if (bundleSt.isSymbolicLink()) {
+      return {
+        packageDir: bundleDir,
+        deliveryLayout: 'broken-bundle',
+        invalidReason: 'bundle/ must be a real directory, not a symbolic link',
+      }
+    }
+    if (!bundleSt.isDirectory()) {
+      return {
+        packageDir: bundleDir,
+        deliveryLayout: 'broken-bundle',
+        invalidReason: 'bundle exists but is not a directory',
+      }
+    }
+    const pkgErr = checkManifestFile(join(bundleDir, 'package.json'), 'bundle/package.json')
+    if (pkgErr) {
+      return { packageDir: bundleDir, deliveryLayout: 'broken-bundle', invalidReason: pkgErr }
+    }
+    return { packageDir: bundleDir, deliveryLayout: 'bundle', invalidReason: null }
   }
-  return { packageDir: protoDir, deliveryLayout: 'root' }
+  const rootPkgSt = lstatOrNull(join(protoDir, 'package.json'))
+  if (rootPkgSt?.isSymbolicLink()) {
+    return {
+      packageDir: protoDir,
+      deliveryLayout: 'root',
+      invalidReason: 'package.json must be a regular file, not a symbolic link',
+    }
+  }
+  return { packageDir: protoDir, deliveryLayout: 'root', invalidReason: null }
 }
 
 function stringOrNull(value) {
   return typeof value === 'string' ? value : null
 }
 
-function inspectPrototypeDir(protoDir, id) {
-  const { packageDir, deliveryLayout } = resolvePrototypePackageDir(protoDir)
-  const pkg = readJsonOrNull(join(packageDir, 'package.json'))
-  const hasPatch = existsSync(join(packageDir, 'cordis.patch.yml'))
+function readPrototypePatchState(packageDir) {
+  const patchSt = lstatOrNull(join(packageDir, 'cordis.patch.yml'))
+  if (patchSt?.isSymbolicLink()) {
+    return {
+      hasPatch: false,
+      patchErr: 'cordis.patch.yml must be a regular file, not a symbolic link',
+    }
+  }
+  return { hasPatch: Boolean(patchSt?.isFile()), patchErr: null }
+}
+
+function inspectPrototypeEntries(packageDir, pkg) {
   const hasIndex = hasAnyExisting(packageDir, [['index.js'], ['index.mjs']])
-  const hasClientBuilt = existsSync(join(packageDir, 'client.js'))
+  const hasClientBuilt = Boolean(lstatOrNull(join(packageDir, 'client.js'))?.isFile())
   const hasClientSrc = hasAnyExisting(packageDir, CLIENT_SRC_REL_PATHS)
   const hasBuildScript = Boolean(pkg?.scripts?.build || existsSync(join(packageDir, 'build.mjs')))
   const hasClientDeclared = Boolean(pkg?.dsh?.client)
@@ -147,143 +213,118 @@ function inspectPrototypeDir(protoDir, id) {
     hasClientSrc,
     hasBuildScript,
   })
+  return { hasIndex, hasClientBuilt, hasClientSrc, hasClientDeclared, completeness }
+}
+
+function inspectPrototypeDir(protoDir, id) {
+  const layout = resolvePrototypePackageDir(protoDir)
+  const { packageDir, deliveryLayout } = layout
+  const { hasPatch, patchErr } = readPrototypePatchState(packageDir)
+  const invalidReason = layout.invalidReason || patchErr
+  const pkg = invalidReason ? null : readJsonOrNull(join(packageDir, 'package.json'))
+  const entries = inspectPrototypeEntries(packageDir, pkg)
   const packageName = stringOrNull(pkg?.name)
   const hasOuterSource =
-    deliveryLayout === 'bundle' && !hasClientSrc && hasOuterWorkspaceSource(protoDir)
+    deliveryLayout === 'bundle' && !entries.hasClientSrc && hasOuterWorkspaceSource(protoDir)
 
   return {
     id,
     dir: protoDir,
     packageDir,
     deliveryLayout,
-    valid: Boolean(pkg && hasPatch),
+    valid: Boolean(!invalidReason && pkg && hasPatch),
+    ...(invalidReason ? { invalidReason } : {}),
     packageName,
     version: stringOrNull(pkg?.version),
     description: stringOrNull(pkg?.description),
     isReservedLocalName: Boolean(packageName?.startsWith('@dsh-local/')),
     hasPatch,
-    hasHostEntry: hasIndex,
-    hasClientEntry: hasClientDeclared || hasClientBuilt,
-    ...completeness,
+    hasHostEntry: entries.hasIndex,
+    hasClientEntry: entries.hasClientDeclared || entries.hasClientBuilt,
+    ...entries.completeness,
     hasOuterSource,
   }
 }
 
+function assertContainedRealDir(parentDir, childDir, label) {
+  const st = lstatOrNull(childDir)
+  if (!st) return null
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new Error(`${label} must be a real directory (symbolic links are not allowed)`)
+  }
+  const realParent = realpathSync(parentDir)
+  const realChild = realpathSync(childDir)
+  if (!isSameOrSubpath(realParent, realChild) || realParent === realChild) {
+    throw new Error(`${label} escapes authorized workspace boundary`)
+  }
+  return realChild
+}
+
 /**
- * 列出授权工作区 `.dsh-created-plugins/` 下的直接子目录原型（纯只读）。
+ * 列出授权工作区 `.dsh-created-plugins/` 下的直接子目录原型（纯只读 + 逐层 containment 校验）。
  */
 export function listCreatedPrototypes({ workspaceDir, baseCwd = null } = {}) {
   const ws = resolveTargetDir(workspaceDir, { field: 'workspaceDir', baseCwd, allowDefault: true })
   const root = join(ws, CREATED_PLUGINS_DIR)
-  if (!existsSync(root)) {
+  const rootSt = lstatOrNull(root)
+  if (rootSt === null) {
     return { workspaceDir: ws, prototypesRoot: root, exists: false, prototypes: [] }
   }
+  assertContainedRealDir(ws, root, CREATED_PLUGINS_DIR)
+  const realWs = realpathSync(ws)
   const prototypes = []
   for (const ent of readdirSync(root, { withFileTypes: true })) {
-    if (!ent.isDirectory()) continue
+    if (!ent.isDirectory() || ent.isSymbolicLink()) continue
     const full = join(root, ent.name)
     if (isSymlinkOrReparse(full)) continue
+    if (!isSameOrSubpath(realWs, realpathSync(full))) continue
     prototypes.push(inspectPrototypeDir(full, ent.name))
   }
   prototypes.sort((a, b) => a.id.localeCompare(b.id))
   return { workspaceDir: ws, prototypesRoot: root, exists: true, prototypes }
 }
 
-function collectSourceFiles(rootDir, relPrefix = '') {
+function resolveInPackageSymlink(abs, rel, realRoot) {
+  const rawLink = readlinkSync(abs)
+  if (isAbsolute(rawLink)) {
+    throw new Error(
+      `Refusing to graduate absolute symbolic link "${rel}" (DSH bundles require relative in-package links)`,
+    )
+  }
+  let realTarget
+  try {
+    realTarget = realpathSync(abs)
+  } catch {
+    throw new Error(`Refusing to graduate dangling or cyclic symbolic link "${rel}"`)
+  }
+  if (!isSameOrSubpath(realRoot, realTarget)) {
+    throw new Error(`Refusing to graduate symbolic link escaping package root: "${rel}"`)
+  }
+  const targetSt = statSync(realTarget)
+  if (!targetSt.isFile()) {
+    throw new Error(`Refusing to graduate directory symbolic link "${rel}"`)
+  }
+  return { rel, abs: realTarget, size: targetSt.size, materializedFromSymlink: rawLink }
+}
+
+function collectSourceFiles(rootDir, relPrefix = '', realRoot = realpathSync(rootDir)) {
   const collected = []
   for (const ent of readdirSync(join(rootDir, relPrefix), { withFileTypes: true })) {
     if (EXCLUDED_DIRS.has(ent.name)) continue
     const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name
     const abs = join(rootDir, rel)
-    if (isSymlinkOrReparse(abs)) continue
-    if (ent.isDirectory()) {
-      collected.push(...collectSourceFiles(rootDir, rel))
-    } else if (ent.isFile() && !EXCLUDED_FILE_RE.test(ent.name)) {
-      collected.push({ rel, abs, size: statSync(abs).size })
+    const st = lstatOrNull(abs)
+    if (!st) continue
+    if (st.isSymbolicLink()) {
+      // 对齐 DSH 0.4.0 generated-bundle.ts validateLinks：仅允许包内安全相对文件链接并实体化为便携普通文件。
+      collected.push(resolveInPackageSymlink(abs, rel, realRoot))
+    } else if (st.isDirectory()) {
+      collected.push(...collectSourceFiles(rootDir, rel, realRoot))
+    } else if (st.isFile() && !EXCLUDED_FILE_RE.test(ent.name)) {
+      collected.push({ rel, abs, size: st.size })
     }
   }
   return collected
-}
-
-function rewritePatchRowId(line, { oldPkgName, newBundleId, rowIdMap }) {
-  const idMatch = line.match(/^(\s*-?\s*id:\s*)(['"]?)([^\s'"#]+)\2(\s*(?:#.*)?)$/)
-  if (!idMatch) return null
-  const [, head, quote, oldId, tail] = idMatch
-  const oldPrefix = oldPkgName ? `${oldPkgName}:` : null
-  let nextId = oldId
-  if (oldPrefix && oldId.startsWith(oldPrefix)) {
-    nextId = `${newBundleId}:${oldId.slice(oldPrefix.length)}`
-  } else if (oldPkgName && oldId === oldPkgName) {
-    nextId = newBundleId
-  }
-  if (nextId !== oldId) rowIdMap[oldId] = nextId
-  return `${head}${quote}${nextId}${quote}${tail}`
-}
-
-function rewritePatchRowName(line, { oldPkgName, newPkgName }) {
-  if (!oldPkgName) return line
-  const nameMatch = line.match(/^(\s*-?\s*name:\s*)(['"]?)([^\s'"#]+)\2(\s*(?:#.*)?)$/)
-  if (!nameMatch) return line
-  const [, head, quote, oldMod, tail] = nameMatch
-  const q = quote || "'"
-  if (oldMod === oldPkgName) return `${head}${q}${newPkgName}${q}${tail}`
-  if (oldMod.startsWith(`${oldPkgName}/`)) {
-    return `${head}${q}${newPkgName}${oldMod.slice(oldPkgName.length)}${q}${tail}`
-  }
-  return line
-}
-
-function rewritePatchRowField(line, ctx) {
-  const rewrittenId = rewritePatchRowId(line, ctx)
-  return rewrittenId !== null ? rewrittenId : rewritePatchRowName(line, ctx)
-}
-
-function rewriteInsertBlockLine(line, indent, state, ctx) {
-  const dashMatch = /^(\s*-\s+)/.exec(line)
-  if (dashMatch) {
-    if (state.rowDashIndent === null) {
-      state.rowDashIndent = indent
-      state.rowFieldIndent = dashMatch[1].length
-    } else if (indent > state.rowDashIndent) {
-      return line
-    }
-    return rewritePatchRowField(line, ctx)
-  }
-  if (state.rowFieldIndent === null && /^\s*(?:id|name):/.test(line)) {
-    state.rowFieldIndent = indent
-  }
-  if (state.rowFieldIndent !== null && indent > state.rowFieldIndent) return line
-  return rewritePatchRowField(line, ctx)
-}
-
-/**
- * 结构化迁移 cordis.patch.yml 顶层 `- insert:` 插件行身份（id / name）。
- * 仅在顶层操作缩进（topOpIndent）处切换 `- insert:` 块；嵌套在 `config:` 内的
- * 对象、列表与 `- insert:` 均原样保留，交由残余扫描器显式报告。
- */
-function migrateCordisPatch(rawYaml, oldPkgName, newPkgName, newBundleId) {
-  const rowIdMap = {}
-  const lines = rawYaml.split(/\r?\n/)
-  let topOpIndent = null
-  let inInsert = false
-  const state = { rowDashIndent: null, rowFieldIndent: null }
-  const ctx = { oldPkgName, newPkgName, newBundleId, rowIdMap }
-  const updatedLines = lines.map((line) => {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) return line
-    const indent = line.length - line.trimStart().length
-    if (topOpIndent === null && /^-\s+[A-Za-z0-9_-]+:/.test(trimmed)) {
-      topOpIndent = indent
-    }
-    if (topOpIndent !== null && indent === topOpIndent && trimmed.startsWith('-')) {
-      inInsert = /^-\s*insert:\s*(?:#.*)?$/.test(trimmed)
-      state.rowDashIndent = null
-      state.rowFieldIndent = null
-      return line
-    }
-    return inInsert ? rewriteInsertBlockLine(line, indent, state, ctx) : line
-  })
-  return { content: updatedLines.join('\n'), rowIdMap }
 }
 
 function migrateModuleLoaderId(rawJs, oldPkgName, newPkgName) {
@@ -362,7 +403,12 @@ function buildGraduatedPackageJson(
   }
 }
 
-function buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences) {
+function buildGraduateWarnings(
+  oldPkg,
+  protoInfo,
+  unresolvedReferences,
+  { materializedLinks = [], force = false } = {},
+) {
   const warnings = []
   if (!oldPkg.license) {
     warnings.push({
@@ -396,6 +442,19 @@ function buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences) {
         'Prototype uses bundle/ delivery layout without bundle/src/client.* while outer prototype directory contains source files; only bundle/ was graduated to avoid copying draft artifacts. Copy editable source manually if needed.',
     })
   }
+  if (materializedLinks.length > 0) {
+    warnings.push({
+      code: 'materialized-in-package-symlink',
+      detail: `Materialized ${materializedLinks.length} relative in-package file symlink(s) as regular files for portability: ${materializedLinks.join(', ')}`,
+    })
+  }
+  if (force) {
+    warnings.push({
+      code: 'force-overwrite-enabled',
+      detail:
+        '--force is enabled: existing regular files at destination may be overwritten; verify target directory before applying.',
+    })
+  }
   if (unresolvedReferences.length > 0) {
     warnings.push({
       code: 'unresolved-identity-references',
@@ -405,9 +464,21 @@ function buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences) {
   return warnings
 }
 
+function assertSafePrototypeId(prototypeId) {
+  const safeId = String(prototypeId).trim()
+  if (!safeId || safeId === '.' || safeId === '..' || /[\\/]|\.\./.test(safeId)) {
+    throw new Error(`Invalid prototype id: ${JSON.stringify(prototypeId)}`)
+  }
+  return safeId
+}
+
 function resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd }) {
   if (sourceDir) {
     const abs = resolveTargetDir(sourceDir, { field: 'sourceDir', baseCwd, allowDefault: false })
+    const st = lstatOrNull(abs)
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) {
+      throw new Error(`Prototype sourceDir must be a real directory: ${abs}`)
+    }
     return { dir: abs, id: prototypeId || abs.split(/[\\/]/).pop(), explicitWorkspaceDir: null }
   }
   if (!prototypeId) {
@@ -415,20 +486,39 @@ function resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd 
   }
   const hasExplicitWorkspace = typeof workspaceDir === 'string' && workspaceDir.trim().length > 0
   const ws = resolveTargetDir(workspaceDir, { field: 'workspaceDir', baseCwd, allowDefault: true })
-  const safeId = String(prototypeId).trim()
-  if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
-    throw new Error(`Invalid prototype id: ${JSON.stringify(prototypeId)}`)
-  }
-  const dir = resolve(join(ws, CREATED_PLUGINS_DIR, safeId))
-  if (!existsSync(dir)) {
+  const safeId = assertSafePrototypeId(prototypeId)
+  const prototypesRoot = join(ws, CREATED_PLUGINS_DIR)
+  assertContainedRealDir(ws, prototypesRoot, CREATED_PLUGINS_DIR)
+  const dir = resolve(join(prototypesRoot, safeId))
+  if (lstatOrNull(dir) === null) {
     throw new Error(
-      `Prototype "${safeId}" not found under ${join(ws, CREATED_PLUGINS_DIR)} (run \`graduate --list\` to discover prototypes)`,
+      `Prototype "${safeId}" not found under ${CREATED_PLUGINS_DIR} (run \`graduate --list\` to discover prototypes)`,
     )
   }
+  assertContainedRealDir(ws, dir, `Prototype "${safeId}"`)
   return { dir, id: safeId, explicitWorkspaceDir: hasExplicitWorkspace ? ws : null }
 }
 
-function migratePrototypeFile(sf, { pkgBuilt, migratedPatch, oldPkgName, newPkgName, needles }) {
+/** 强制校验毕业目标不与原型目录或交付包重叠、不为别名、不落入其子目录、不穿越符号链接（--force 亦不可绕过）。 */
+export function assertGraduationDestinationDisjoint(destRoot, protoDir, packageDir) {
+  assertDestinationRootSafe(destRoot)
+  const destInfo = canonicalizeWithMissingTail(destRoot)
+  const protoInfo = canonicalizeWithMissingTail(protoDir)
+  const pkgInfo = canonicalizeWithMissingTail(packageDir)
+  if (
+    isSameOrSubpath(protoInfo.resolved, destInfo.resolved) ||
+    isSameOrSubpath(pkgInfo.resolved, destInfo.resolved)
+  ) {
+    throw new Error(
+      'Graduation destination must be a new directory outside the prototype directory (never overwrite or nest inside prototype, even with --force)',
+    )
+  }
+}
+
+function migratePrototypeFile(
+  sf,
+  { pkgBuilt, migratedPatch, oldPkgName, newPkgName, needles, clientRelPaths },
+) {
   const scanResidual = (text) =>
     needles.length > 0 ? scanUnresolvedReferences(sf.rel, text, needles) : []
 
@@ -457,7 +547,7 @@ function migratePrototypeFile(sf, { pkgBuilt, migratedPatch, oldPkgName, newPkgN
   }
   let text = readFileSync(sf.abs, 'utf8')
   let operation = 'create'
-  if (sf.rel === 'client.js' || sf.rel === 'src/client.js') {
+  if (clientRelPaths.has(sf.rel)) {
     const mod = migrateModuleLoaderId(text, oldPkgName, newPkgName)
     text = mod.content
     if (mod.changed) operation = 'merge'
@@ -523,10 +613,15 @@ function prepareGraduateContext({
   assertValidProfile(profile, BOOTSTRAP_PROFILES)
   const resolvedSource = resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd })
   const protoInfo = inspectPrototypeDir(resolvedSource.dir, resolvedSource.id)
+  if (protoInfo.invalidReason || protoInfo.deliveryLayout === 'broken-bundle') {
+    throw new Error(
+      `Cannot graduate prototype "${resolvedSource.id}": ${protoInfo.invalidReason || 'broken bundle layout'}`,
+    )
+  }
   const packageDir = protoInfo.packageDir
   const oldPkg = readJsonOrNull(join(packageDir, 'package.json'))
   if (!oldPkg) {
-    throw new Error(`Prototype at ${packageDir} does not contain a valid package.json`)
+    throw new Error(`Prototype "${resolvedSource.id}" does not contain a valid package.json`)
   }
   const oldPkgName = typeof oldPkg.name === 'string' ? oldPkg.name : null
   const defaultNewName = normalizeBundleId(resolvedSource.id).toLowerCase()
@@ -537,12 +632,7 @@ function prepareGraduateContext({
     baseCwd,
     allowDefault: false,
   })
-  const resolvedDest = resolve(destRoot)
-  if (resolvedDest === resolve(resolvedSource.dir) || resolvedDest === resolve(packageDir)) {
-    throw new Error(
-      'Graduation destination must be a new directory (never overwrite prototype in place)',
-    )
-  }
+  assertGraduationDestinationDisjoint(destRoot, resolvedSource.dir, packageDir)
   return {
     resolvedSource,
     packageDir,
@@ -556,10 +646,18 @@ function prepareGraduateContext({
 }
 
 function collectDestinationConflicts(destRoot, writes, force) {
-  if (force) return []
   const conflicts = []
   for (const w of writes) {
-    if (existsSync(join(destRoot, w.path))) {
+    const symHit = findSymlinkInTargetTree(destRoot, w.path)
+    if (symHit) {
+      conflicts.push({
+        path: w.path,
+        reason: 'Destination path traverses or targets a symbolic link (blocked even with --force)',
+        fatal: true,
+      })
+      continue
+    }
+    if (!force && lstatOrNull(join(destRoot, w.path)) !== null) {
       conflicts.push({
         path: w.path,
         reason:
@@ -572,23 +670,42 @@ function collectDestinationConflicts(destRoot, writes, force) {
   return conflicts
 }
 
+function checkPatchMigrationCompleteness(rawPatch, migratedPatch, oldPkgName, newPkgName) {
+  if (!rawPatch || !migratedPatch || !oldPkgName || oldPkgName === newPkgName) return []
+  if (!rawPatch.includes(oldPkgName)) return []
+  if (migratedPatch.rewrittenNames > 0) return []
+  return [
+    {
+      path: 'cordis.patch.yml',
+      reason: `cordis.patch.yml references "${oldPkgName}" but no top-level insert module name could be migrated to "${newPkgName}"; update cordis.patch.yml manually`,
+      fatal: true,
+    },
+  ]
+}
+
 function buildGraduateRecommendedCommand({
   sourceDir,
   resolvedSource,
   newPkgName,
   destRoot,
   profile,
+  force = false,
 }) {
   const parts = ['npx dsh-plugin-toolchain graduate']
   if (sourceDir) {
     parts.push(`--source ${JSON.stringify(resolvedSource.dir)}`)
   } else {
-    parts.push(resolvedSource.id)
+    parts.push(quoteCliArg(resolvedSource.id))
     if (resolvedSource.explicitWorkspaceDir) {
       parts.push(`--workspace ${JSON.stringify(resolvedSource.explicitWorkspaceDir)}`)
     }
   }
-  parts.push(`--name ${newPkgName}`, `--dir ${JSON.stringify(destRoot)}`, `--profile ${profile}`)
+  parts.push(
+    `--name ${quoteCliArg(newPkgName)}`,
+    `--dir ${JSON.stringify(destRoot)}`,
+    `--profile ${profile}`,
+  )
+  if (force) parts.push('--force')
   return parts.join(' ')
 }
 
@@ -625,6 +742,9 @@ export function planGraduate({
   })
 
   const sourceFiles = collectSourceFiles(packageDir)
+  const materializedLinks = sourceFiles
+    .filter((f) => Boolean(f.materializedFromSymlink))
+    .map((f) => f.rel)
   const existingRelSet = new Set(sourceFiles.map((f) => f.rel))
   const e2eConfigName = existingRelSet.has('dsh-e2e.config.mjs')
     ? 'dsh-e2e.config.mjs'
@@ -640,6 +760,7 @@ export function planGraduate({
     e2eConfigName,
     force,
   })
+  const clientRelPaths = resolveClientEntryRelPaths(oldPkg)
 
   const writes = []
   const files = []
@@ -651,6 +772,7 @@ export function planGraduate({
       oldPkgName,
       newPkgName,
       needles,
+      clientRelPaths,
     })
     writes.push(res.write)
     files.push(res.file)
@@ -667,8 +789,14 @@ export function planGraduate({
     files,
   })
 
-  const conflicts = collectDestinationConflicts(destRoot, writes, force)
-  const warnings = buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences)
+  const conflicts = [
+    ...collectDestinationConflicts(destRoot, writes, force),
+    ...checkPatchMigrationCompleteness(rawPatch, migratedPatch, oldPkgName, newPkgName),
+  ]
+  const warnings = buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences, {
+    materializedLinks,
+    force,
+  })
   return {
     ok: conflicts.length === 0,
     kind: 'graduate',
@@ -708,8 +836,11 @@ export function planGraduate({
       newPkgName,
       destRoot,
       profile,
+      force,
     }),
     _writes: writes,
+    _verifyDestination: (target) =>
+      assertGraduationDestinationDisjoint(target, resolvedSource.dir, packageDir),
   }
 }
 

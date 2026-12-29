@@ -1,5 +1,6 @@
 // 统一工程变更计划（ProjectPlan）与受控落盘器：create / init / graduate 三条路径共享。
-// 约束：纯静态规划零副作用；落盘时严格防路径逃逸、拒绝静默覆盖已有文件、绝不修改原原型与真实 profile。
+// 约束：纯静态规划零副作用；落盘时严格逐级 lstat 防符号链接/悬空链接与路径逃逸、
+// 拒绝静默覆盖已有文件、绝不修改原原型与真实 profile。
 
 import { createHash } from 'node:crypto'
 import {
@@ -10,9 +11,122 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, normalize, posix, resolve, sep, win32 } from 'node:path'
 
 export const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
+
+export function isCaseInsensitivePlatform(platform = process.platform) {
+  return platform === 'win32' || platform === 'darwin'
+}
+
+export function normalizePathForCompare(targetPath, platform = process.platform) {
+  const pathApi = platform === 'win32' ? win32 : posix
+  const abs = platform === process.platform ? resolve(targetPath) : pathApi.resolve(targetPath)
+  return isCaseInsensitivePlatform(platform) ? abs.toLowerCase() : abs
+}
+
+export function isSameOrSubpath(parentDir, candidatePath, platform = process.platform) {
+  const pathApi = platform === 'win32' ? win32 : posix
+  const parent = normalizePathForCompare(parentDir, platform)
+  const child = normalizePathForCompare(candidatePath, platform)
+  const rel = pathApi.relative(parent, child)
+  return rel === '' || (!rel.startsWith('..') && !pathApi.isAbsolute(rel))
+}
+
+/** 安全 lstat：不跟随符号链接；仅对 ENOENT/ENOTDIR 返回 null，悬空链接仍返回 Stats。 */
+export function lstatOrNull(filePath) {
+  try {
+    return lstatSync(filePath)
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null
+    throw err
+  }
+}
+
+export function isSymlinkOrReparse(filePath) {
+  return Boolean(lstatOrNull(filePath)?.isSymbolicLink())
+}
+
+/**
+ * 规范化任意路径（含尚未创建的尾部路径段）：沿最深已存在祖先做 realpathSync 再拼回缺失尾部，
+ * 以便准确识别 Windows 大小写变体与符号链接/junction 别名；若命中悬空符号链接则抛出明确错误。
+ */
+export function canonicalizeWithMissingTail(targetPath, { platform = process.platform } = {}) {
+  const abs = resolve(targetPath)
+  const missingTail = []
+  let probe = abs
+  while (true) {
+    const st = lstatOrNull(probe)
+    if (st !== null) {
+      let realBase
+      try {
+        realBase = realpathSync(probe)
+      } catch (err) {
+        if (st.isSymbolicLink()) {
+          throw new Error(`Path traverses a dangling symbolic link: ${probe}`)
+        }
+        throw err
+      }
+      const joined = missingTail.length > 0 ? join(realBase, ...missingTail.reverse()) : realBase
+      return {
+        canonical: normalizePathForCompare(joined, platform),
+        resolved: joined,
+        nearestExisting: probe,
+        nearestIsSymlink: st.isSymbolicLink(),
+      }
+    }
+    const parent = dirname(probe)
+    if (parent === probe) {
+      return {
+        canonical: normalizePathForCompare(abs, platform),
+        resolved: abs,
+        nearestExisting: null,
+        nearestIsSymlink: false,
+      }
+    }
+    missingTail.push(probe.slice(parent.length).replace(/^[\\/]+/, ''))
+    probe = parent
+  }
+}
+
+/** 校验目标根目录自身及其最深已存在祖先均非符号链接/悬空链接（--force 亦不可绕过）。 */
+export function assertDestinationRootSafe(destRoot) {
+  const abs = resolve(destRoot)
+  const st = lstatOrNull(abs)
+  if (st !== null) {
+    if (st.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to write to symbolic link destination root (blocked even with --force): ${abs}`,
+      )
+    }
+    if (!st.isDirectory()) {
+      throw new Error(`Destination root exists and is not a directory: ${abs}`)
+    }
+    return abs
+  }
+  const info = canonicalizeWithMissingTail(abs)
+  if (info.nearestIsSymlink) {
+    throw new Error(
+      `Refusing to write through symbolic link ancestor "${info.nearestExisting}" (blocked even with --force)`,
+    )
+  }
+  return abs
+}
+
+/** 沿 rootDir -> relPath 逐级 lstat，命中任意符号链接/悬空链接即返回该段路径。 */
+export function findSymlinkInTargetTree(rootDir, relPath) {
+  const absRoot = resolve(rootDir)
+  if (isSymlinkOrReparse(absRoot)) return absRoot
+  const safeRel = assertSafeRelativePath(relPath)
+  let current = absRoot
+  for (const seg of safeRel.split('/')) {
+    current = join(current, seg)
+    const st = lstatOrNull(current)
+    if (st === null) return null
+    if (st.isSymbolicLink()) return current
+  }
+  return null
+}
 
 export function sha256Text(content) {
   return createHash('sha256')
@@ -42,10 +156,19 @@ export function assertValidProfile(profile, allowedProfiles) {
 }
 
 export function checkDestPackageConflict(destRoot, force, reason) {
-  if (!force && existsSync(join(destRoot, 'package.json'))) {
-    return [{ path: 'package.json', reason }]
+  const pkgPath = join(destRoot, 'package.json')
+  const st = lstatOrNull(pkgPath)
+  if (st === null) return []
+  if (st.isSymbolicLink()) {
+    return [
+      {
+        path: 'package.json',
+        reason: 'Destination package.json is a symbolic link (blocked even with --force)',
+        fatal: true,
+      },
+    ]
   }
-  return []
+  return force ? [] : [{ path: 'package.json', reason }]
 }
 
 /** 校验相对路径安全：禁止绝对路径、.. 逃逸、空字节与反斜杠混淆。 */
@@ -68,34 +191,21 @@ export function assertSafeRelativePath(relPath) {
 export function assertInsideRoot(rootDir, targetPath) {
   const absRoot = resolve(rootDir)
   const absTarget = resolve(targetPath)
-  const rel = relative(absRoot, absTarget)
-  if (rel.startsWith('..') || isAbsolute(rel)) {
+  if (!isSameOrSubpath(absRoot, absTarget)) {
     throw new Error(`Path escapes target root: ${targetPath}`)
   }
-  if (existsSync(absRoot)) {
-    const realRoot = realpathSync(absRoot)
-    // Check existing ancestor to ensure no symlink/junction escapes root.
-    let probe = absTarget
-    while (!existsSync(probe) && probe !== dirname(probe)) {
-      probe = dirname(probe)
+  const rootSt = lstatOrNull(absRoot)
+  if (rootSt !== null) {
+    if (rootSt.isSymbolicLink()) {
+      throw new Error(`Target root cannot be a symbolic link: ${absRoot}`)
     }
-    if (existsSync(probe)) {
-      const realProbe = realpathSync(probe)
-      const realRel = relative(realRoot, realProbe)
-      if (realRel.startsWith('..') || isAbsolute(realRel)) {
-        throw new Error(`Symlink/junction path escapes target root: ${targetPath}`)
-      }
+    const realRoot = realpathSync(absRoot)
+    const info = canonicalizeWithMissingTail(absTarget)
+    if (!isSameOrSubpath(realRoot, info.resolved)) {
+      throw new Error(`Symlink/junction path escapes target root: ${targetPath}`)
     }
   }
   return absTarget
-}
-
-export function isSymlinkOrReparse(filePath) {
-  try {
-    return lstatSync(filePath).isSymbolicLink()
-  } catch {
-    return false
-  }
 }
 
 export function buildFileChange({ path, operation, content, note = null }) {
@@ -110,22 +220,27 @@ export function buildFileChange({ path, operation, content, note = null }) {
   }
 }
 
-/** 剥离内部待写内容，产出可安全返回给 CLI JSON / Agent Tool / UI 的只读计划对象。 */
+/** 剥离内部待写内容与校验回调，产出可安全返回给 CLI JSON / Agent Tool / UI 的只读计划对象。 */
 export function toPublicProjectPlan(plan) {
   const copy = { ...plan }
   delete copy._writes
+  delete copy._verifyDestination
   return copy
 }
 
 function applyOnePlanWrite(root, item, force) {
   const safeRel = assertSafeRelativePath(item.path)
+  const symHit = findSymlinkInTargetTree(root, safeRel)
+  if (symHit) {
+    throw new Error(
+      `Refusing to write through symbolic link (blocked even with --force): ${safeRel}`,
+    )
+  }
   const dest = assertInsideRoot(root, join(root, normalize(safeRel.split('/').join(sep))))
   if (item.operation === 'preserve') return { rel: safeRel, written: false }
-  if (existsSync(dest) && !force) {
+  const existing = lstatOrNull(dest)
+  if (existing !== null && !force) {
     return { rel: safeRel, written: false }
-  }
-  if (existsSync(dest) && isSymlinkOrReparse(dest)) {
-    throw new Error(`Refusing to write through symbolic link: ${safeRel}`)
   }
   mkdirSync(dirname(dest), { recursive: true })
   if (item.encoding === 'buffer' && Buffer.isBuffer(item.content)) {
@@ -145,6 +260,14 @@ function assertExecutablePlan(plan, force) {
     )
   }
   const conflicts = Array.isArray(plan.conflicts) ? plan.conflicts : []
+  const fatalConflicts = conflicts.filter((c) => c?.fatal === true)
+  if (fatalConflicts.length > 0) {
+    const preview = fatalConflicts
+      .slice(0, 5)
+      .map((c) => `${c.path}: ${c.reason}`)
+      .join('; ')
+    throw new Error(`Project plan has ${fatalConflicts.length} blocking conflict(s): ${preview}`)
+  }
   if (conflicts.length > 0 && !force) {
     const preview = conflicts
       .slice(0, 5)
@@ -158,7 +281,7 @@ function assertExecutablePlan(plan, force) {
 
 /**
  * 落盘执行 ExecutableProjectPlan：dryRun=true 不写任何字节；拒绝无 `_writes` 的公开只读计划，
- * 存在冲突且未 force 时在创建任何目标目录前直接拒绝。
+ * 存在冲突且未 force 时在创建任何目标目录前直接拒绝；符号链接与路径重叠任何时候都不可被 --force 绕过。
  */
 export function applyProjectPlan(plan, { dryRun = false, force = false } = {}) {
   const publicPlan = toPublicProjectPlan(plan)
@@ -167,7 +290,16 @@ export function applyProjectPlan(plan, { dryRun = false, force = false } = {}) {
   }
   assertExecutablePlan(plan, force)
 
-  const root = resolve(plan.target)
+  const root = assertDestinationRootSafe(plan.target)
+  if (typeof plan._verifyDestination === 'function') plan._verifyDestination(root)
+  for (const item of plan._writes) {
+    const symHit = findSymlinkInTargetTree(root, item.path)
+    if (symHit) {
+      throw new Error(
+        `Refusing to write through symbolic link (blocked even with --force): ${item.path}`,
+      )
+    }
+  }
   mkdirSync(root, { recursive: true })
   const writtenFiles = []
   const preservedFiles = []

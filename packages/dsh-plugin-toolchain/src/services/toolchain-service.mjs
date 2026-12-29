@@ -6,14 +6,26 @@
 // 3. 近期报告采用有界内存环形缓存（上限 20 条），不落盘、不泄露绝对路径。
 
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { resolveExistingDshCli, runAsyncDsh } from '../async-proc.mjs'
 import { planTierBootstrap } from '../bootstrap.mjs'
 import { planCreate } from '../project/create.mjs'
 import { CREATED_PLUGINS_DIR, listCreatedPrototypes, planGraduate } from '../project/graduate.mjs'
-import { toPublicProjectPlan } from '../project/plan.mjs'
-import { inspectPluginManifest, runAuditPackage, runPreflight, runPublishCheck } from '../tools.mjs'
+import {
+  isSameOrSubpath,
+  isSymlinkOrReparse,
+  lstatOrNull,
+  normalizePathForCompare,
+  toPublicProjectPlan,
+} from '../project/plan.mjs'
+import {
+  inspectPluginManifest,
+  isFullAbsolutePath,
+  runAuditPackage,
+  runPreflight,
+  runPublishCheck,
+} from '../tools.mjs'
 import {
   evaluatePluginDeclaredCompat,
   planVerification,
@@ -24,7 +36,7 @@ const MAX_RECENT_REPORTS = 20
 
 function makeOpaqueId(prefix, absPath) {
   const hash = createHash('sha256')
-    .update(resolve(absPath).toLowerCase())
+    .update(normalizePathForCompare(absPath))
     .digest('hex')
     .slice(0, 10)
   return `${prefix}_${hash}`
@@ -123,12 +135,36 @@ function normalizeAuditEnvelope(report, { source }) {
   }
 }
 
+function isPhysicalDirectory(dirPath) {
+  try {
+    return statSync(dirPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function isContainedRealSubdir(realWs, candidateDir) {
+  const st = lstatOrNull(candidateDir)
+  if (!st || st.isSymbolicLink() || !st.isDirectory()) return false
+  try {
+    return isSameOrSubpath(realWs, realpathSync(candidateDir))
+  } catch {
+    return false
+  }
+}
+
 function discoverProjectsUnderWorkspace(wsDir) {
   const projects = []
   const seen = new Set()
+  let realWs
+  try {
+    realWs = realpathSync(wsDir)
+  } catch {
+    return projects
+  }
   const addCandidate = (dir, relLabel) => {
     const abs = resolve(dir)
-    const key = abs.toLowerCase()
+    const key = normalizePathForCompare(abs)
     if (seen.has(key)) return
     const info = readPkgBasic(abs)
     if (!info) return
@@ -146,11 +182,13 @@ function discoverProjectsUnderWorkspace(wsDir) {
 
   addCandidate(wsDir, '.')
   const packagesDir = join(wsDir, 'packages')
-  if (existsSync(packagesDir)) {
+  if (isContainedRealSubdir(realWs, packagesDir)) {
     try {
       for (const ent of readdirSync(packagesDir, { withFileTypes: true })) {
-        if (!ent.isDirectory() || ent.name.startsWith('.')) continue
-        addCandidate(join(packagesDir, ent.name), `packages/${ent.name}`)
+        if (!ent.isDirectory() || ent.isSymbolicLink() || ent.name.startsWith('.')) continue
+        const child = join(packagesDir, ent.name)
+        if (!isContainedRealSubdir(realWs, child)) continue
+        addCandidate(child, `packages/${ent.name}`)
       }
     } catch {}
   }
@@ -229,58 +267,135 @@ function buildInspectProjectReport({ proj, runtimeVersion, dshCli }) {
   }
 }
 
-function sanitizeFolderName(raw, fallback) {
-  return String(raw || fallback)
-    .split('/')
-    .pop()
-    .replace(/[^a-zA-Z0-9._-]/g, '-')
+const SAFE_FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+function resolveDirectSubfolder(wsAbsDir, { targetName, fallbackName, fallbackDefault }) {
+  let folder
+  if (targetName !== undefined && targetName !== null) {
+    if (typeof targetName !== 'string') {
+      throw new Error('targetName must be a simple direct subdirectory name')
+    }
+    const raw = targetName.trim()
+    if (
+      !raw ||
+      raw === '.' ||
+      raw === '..' ||
+      raw.includes('/') ||
+      raw.includes('\\') ||
+      raw.includes('\0') ||
+      !SAFE_FOLDER_RE.test(raw)
+    ) {
+      throw new Error(
+        `Invalid targetName ${JSON.stringify(targetName)}: must be a simple direct subdirectory name`,
+      )
+    }
+    folder = raw
+  } else {
+    const derived = String(fallbackName || fallbackDefault)
+      .split('/')
+      .pop()
+      .replace(/[^A-Za-z0-9._-]/g, '-')
+      .replace(/^[.-]+/, '')
+    folder = derived && SAFE_FOLDER_RE.test(derived) ? derived : 'dsh-plugin'
+  }
+  const dest = resolve(join(wsAbsDir, folder))
+  if (normalizePathForCompare(dirname(dest)) !== normalizePathForCompare(wsAbsDir)) {
+    throw new Error('targetName must resolve to a direct subdirectory inside the workspace')
+  }
+  return { folder, dest }
+}
+
+function toUiProjectPlanResponse(plan, { ws, folder, source, recommendedCommand }) {
+  return {
+    ok: Boolean(plan.ok),
+    kind: plan.kind,
+    workspaceId: ws.workspaceId,
+    workspaceLabel: ws.label,
+    source,
+    deliveryLayout: plan.deliveryLayout,
+    target: `${ws.label}/${folder}`,
+    prototypeId: plan.prototypeId,
+    oldPackageName: plan.oldPackageName,
+    packageName: plan.packageName,
+    bundleId: plan.bundleId,
+    template: plan.template,
+    profile: plan.profile,
+    files: (plan.files || []).map((f) => ({
+      path: f.path,
+      operation: f.operation,
+      bytes: f.bytes,
+    })),
+    dependencies: plan.dependencies || [],
+    warnings: (plan.warnings || []).map((w) => ({ code: w.code, detail: w.detail })),
+    conflicts: (plan.conflicts || []).map((c) => ({ path: c.path, reason: c.reason })),
+    unresolvedReferences: (plan.unresolvedReferences || []).map((u) => ({
+      file: u.file,
+      line: u.line,
+      token: u.token,
+    })),
+    nextSteps: redactNextStepsFolder(plan.nextSteps, folder),
+    recommendedCommand,
+  }
+}
+
+function resolveWorkspaceTarget(reg, workspaceId, { targetName, fallbackName, fallbackDefault }) {
+  const ws = reg.wsById.get(workspaceId)
+  if (!ws) throw new Error(`Unknown or unauthorized workspaceId: ${JSON.stringify(workspaceId)}`)
+  return {
+    ws,
+    ...resolveDirectSubfolder(ws._absDir, { targetName, fallbackName, fallbackDefault }),
+  }
 }
 
 function buildProjectPlanForRegistry(reg, params) {
   const { action, workspaceId, projectId, name, template, prototypeId, targetName } = params
   const profile = params.profile || 'minimal'
   if (action === 'create') {
-    const ws = reg.wsById.get(workspaceId)
-    if (!ws) throw new Error(`Unknown or unauthorized workspaceId: ${JSON.stringify(workspaceId)}`)
-    const folder = sanitizeFolderName(targetName || name, 'my-dsh-plugin')
+    const { ws, folder, dest } = resolveWorkspaceTarget(reg, workspaceId, {
+      targetName,
+      fallbackName: name,
+      fallbackDefault: 'my-dsh-plugin',
+    })
     const plan = toPublicProjectPlan(
       planCreate({
-        dir: join(ws._absDir, folder),
+        dir: dest,
         name: name || folder,
         template: template || 'host-tool',
         profile,
       }),
     )
-    return {
-      ...plan,
-      target: `${ws.label}/${folder}`,
-      nextSteps: redactNextStepsFolder(plan.nextSteps, folder),
+    return toUiProjectPlanResponse(plan, {
+      ws,
+      folder,
+      source: null,
       recommendedCommand: `npx dsh-plugin-toolchain create ${plan.packageName} --dir ./${folder} --template ${plan.template} --profile ${profile}`,
-    }
+    })
   }
   if (action === 'graduate') {
-    const ws = reg.wsById.get(workspaceId)
-    if (!ws) throw new Error(`Unknown or unauthorized workspaceId: ${JSON.stringify(workspaceId)}`)
-    const folder = sanitizeFolderName(targetName || name, `dsh-${prototypeId || 'plugin'}`)
+    const { ws, folder, dest } = resolveWorkspaceTarget(reg, workspaceId, {
+      targetName,
+      fallbackName: name,
+      fallbackDefault: `dsh-${prototypeId || 'plugin'}`,
+    })
     const plan = toPublicProjectPlan(
       planGraduate({
         prototypeId,
         workspaceDir: ws._absDir,
-        targetDir: join(ws._absDir, folder),
+        targetDir: dest,
         name: name || undefined,
         profile,
       }),
     )
-    return {
-      ...plan,
-      source:
-        plan.deliveryLayout === 'bundle'
-          ? `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}/bundle`
-          : `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}`,
-      target: `${ws.label}/${folder}`,
-      nextSteps: redactNextStepsFolder(plan.nextSteps, folder),
-      recommendedCommand: `npx dsh-plugin-toolchain graduate ${plan.prototypeId} --name ${plan.packageName} --dir ./${folder} --profile ${profile}`,
-    }
+    const source =
+      plan.deliveryLayout === 'bundle'
+        ? `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}/bundle`
+        : `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}`
+    return toUiProjectPlanResponse(plan, {
+      ws,
+      folder,
+      source,
+      recommendedCommand: `npx dsh-plugin-toolchain graduate ${JSON.stringify(plan.prototypeId)} --name ${plan.packageName} --dir ./${folder} --profile ${profile}`,
+    })
   }
   if (action === 'init') {
     const proj = reg.projById.get(projectId)
@@ -305,15 +420,19 @@ function buildWorkspaceRegistry(allowedWorkspaces, getAuthorizedWorkspaces) {
   const seen = new Set()
   const workspaces = []
   for (const item of raw) {
-    if (typeof item !== 'string' || !item.trim()) continue
-    const abs = resolve(item.trim())
-    const key = abs.toLowerCase()
-    if (seen.has(key) || !existsSync(abs)) continue
+    if (typeof item !== 'string' || !item.trim() || !isFullAbsolutePath(item)) continue
+    const abs = resolve(item)
+    const key = normalizePathForCompare(abs)
+    if (seen.has(key) || !isPhysicalDirectory(abs)) continue
     seen.add(key)
+    const protoRoot = join(abs, CREATED_PLUGINS_DIR)
+    const hasCreatedPrototypes = Boolean(
+      existsSync(protoRoot) && !isSymlinkOrReparse(protoRoot) && isPhysicalDirectory(protoRoot),
+    )
     workspaces.push({
       workspaceId: makeOpaqueId('ws', abs),
       label: basename(abs) || abs,
-      hasCreatedPrototypes: existsSync(join(abs, CREATED_PLUGINS_DIR)),
+      hasCreatedPrototypes,
       _absDir: abs,
     })
   }

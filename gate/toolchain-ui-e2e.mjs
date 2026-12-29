@@ -151,9 +151,15 @@ async function openPluginDetailSection(page) {
 
 export default async function toolchainUiE2eSpec({ page, h, expect }) {
   const httpErrors = []
+  const requestErrors = []
   page.on('response', (res) => {
     if (res.status() >= 400 && !res.url().includes('favicon')) {
       httpErrors.push(`${res.status()} ${res.request().method()} ${res.url()}`)
+    }
+  })
+  page.on('requestfailed', (req) => {
+    if (!req.url().includes('favicon')) {
+      requestErrors.push(`${req.method()} ${req.url()} (${req.failure()?.errorText || 'failed'})`)
     }
   })
 
@@ -173,13 +179,32 @@ export default async function toolchainUiE2eSpec({ page, h, expect }) {
     `overview expected workspaces.length >= 1 without allowedWorkspaces override, got ${JSON.stringify(overview.body)}`,
   )
 
-  // 2. 打开 Plugins 页并切换到「Plugin Tools / 体检与开发」标签页，验证 Preview Plan 联调。
+  // 2. 打开 Plugins 页并切换到「Plugin Tools / 体检与开发」标签页，验证工作区选择器与 Preview Plan 真实响应。
   await openPluginsPage(page)
   await openToolchainTab(page)
+  await page.locator('[data-testid="toolchain-workspace-select"]').first().waitFor({
+    state: 'visible',
+    timeout: 10000,
+  })
   await page.locator('[data-testid="toolchain-mode-create"]').first().click({ timeout: 10000 })
   const previewBtn = page.locator('[data-testid="toolchain-preview-create-btn"]').first()
   await previewBtn.waitFor({ state: 'visible', timeout: 10000 })
-  await previewBtn.click({ timeout: 10000 })
+  const [planRes] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/dsh-plugin-toolchain/project-plan') &&
+        res.request().method() === 'POST',
+      { timeout: 15000 },
+    ),
+    previewBtn.click({ timeout: 10000 }),
+  ])
+  expect(planRes.status() === 200, `project-plan expected HTTP 200, got ${planRes.status()}`)
+  const planBody = await planRes.json()
+  expect(planBody?.ok === true, `project-plan expected ok=true, got ${JSON.stringify(planBody)}`)
+  expect(
+    Array.isArray(planBody?.conflicts) && planBody.conflicts.length === 0,
+    `project-plan expected 0 conflicts, got ${JSON.stringify(planBody?.conflicts)}`,
+  )
   const previewBox = page.locator('[data-testid="toolchain-create-preview"]').first()
   await previewBox.waitFor({ state: 'visible', timeout: 15000 })
   const previewText = await previewBox.innerText()
@@ -194,15 +219,32 @@ export default async function toolchainUiE2eSpec({ page, h, expect }) {
   await h.shot('toolchain-detail')
 
   expect(httpErrors.length === 0, `unexpected HTTP >= 400 responses: ${httpErrors.join('; ')}`)
+  expect(
+    requestErrors.length === 0,
+    `unexpected failed network requests: ${requestErrors.join('; ')}`,
+  )
   console.log(
     '[toolchain-ui-e2e]',
     JSON.stringify({
       workspacesCount: overview.body.workspaces.length,
-      previewPlanOk: true,
+      previewPlanOk: planBody.ok,
+      previewConflicts: planBody.conflicts.length,
       detailSectionRendered: true,
       httpErrors: httpErrors.length,
+      requestErrors: requestErrors.length,
     }),
   )
+}
+
+function runE2eSubprocess(e2eBin, cfgPath, channel) {
+  const r = spawnSync(
+    process.execPath,
+    [e2eBin, 'run', '--config', cfgPath, '--channel', channel],
+    { cwd: ROOT, stdio: 'inherit', timeout: 300_000 },
+  )
+  if (r.error) throw new Error(`dsh-plugin-e2e spawn error: ${r.error.message || r.error}`)
+  if (r.signal) throw new Error(`dsh-plugin-e2e terminated by signal ${r.signal}`)
+  if (r.status !== 0) throw new Error(`dsh-plugin-e2e exited with status ${r.status}`)
 }
 
 async function runCli() {
@@ -227,18 +269,20 @@ async function runCli() {
       '',
     ].join('\n')
     writeFileSync(cfgPath, cfgContent, 'utf8')
-    const r = spawnSync(
-      process.execPath,
-      [e2eBin, 'run', '--config', cfgPath, '--channel', channel],
-      { cwd: ROOT, stdio: 'inherit' },
-    )
-    if (r.status !== 0) throw new Error(`dsh-plugin-e2e exited with status ${r.status}`)
+    runE2eSubprocess(e2eBin, cfgPath, channel)
     ok = true
   } catch (err) {
     console.error('toolchain UI e2e error:', err?.message || err)
   } finally {
-    if (ok) await safeRemoveHome(dir, { reason: 'toolchain-ui-e2e' })
-    else console.error('toolchain UI e2e artifacts kept:', dir)
+    if (ok) {
+      const cleanRes = await safeRemoveHome(dir, { reason: 'toolchain-ui-e2e' })
+      if (!cleanRes?.removed && cleanRes?.reason !== 'missing') {
+        console.error('toolchain UI e2e cleanup failed:', JSON.stringify(cleanRes))
+        ok = false
+      }
+    } else {
+      console.error('toolchain UI e2e artifacts kept:', dir)
+    }
   }
   console.log(ok ? 'toolchain UI e2e ok' : 'toolchain UI e2e FAIL')
   process.exit(ok ? 0 : 1)

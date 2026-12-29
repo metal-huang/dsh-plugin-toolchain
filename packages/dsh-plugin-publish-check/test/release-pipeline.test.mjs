@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { syncFallbackVersions } from '../../../scripts/sync-fallback-versions.mjs'
 
 const ROOT = join(import.meta.dirname, '../../..')
 const publishScript = readFileSync(join(ROOT, 'scripts/publish-packages.mjs'), 'utf8')
@@ -10,19 +12,61 @@ const releaseWorkflow = readFileSync(join(ROOT, '.github/workflows/release.yml')
 const ciWorkflow = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')
 const e2eCli = readFileSync(join(ROOT, 'packages/dsh-plugin-e2e/src/cli.mjs'), 'utf8')
 
-test('Version Packages 命令在 changeset version 后仅同步 lockfile', () => {
+test('Version Packages 命令在 changeset version 后同步 FALLBACK_PACKAGE_VERSIONS 与 lockfile', () => {
   assert.match(releaseWorkflow, /^\s*version: node scripts\/version-packages\.mjs$/m)
 
   const changesetVersion = versionScript.indexOf("run('pnpm', ['exec', 'changeset', 'version'])")
+  const syncFallback = versionScript.indexOf("'sync-fallback-versions.mjs'")
   const syncLockfile = versionScript.indexOf(
     "run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'])",
   )
   assert.ok(changesetVersion >= 0, '找不到 changeset version')
-  assert.ok(syncLockfile > changesetVersion, 'lockfile 必须在 changeset version 成功后同步')
+  assert.ok(
+    syncFallback > changesetVersion,
+    'FALLBACK_PACKAGE_VERSIONS 必须在 changeset version 后同步',
+  )
+  assert.ok(syncLockfile > syncFallback, 'lockfile 必须在 FALLBACK_PACKAGE_VERSIONS 同步后更新')
   assert.match(versionScript, /if \(result\.error\)/)
   assert.match(versionScript, /process\.exit\(1\)/)
   assert.match(versionScript, /if \(result\.status !== 0\)/)
   assert.match(versionScript, /process\.exit\(result\.status \?\? 1\)/)
+})
+
+test('syncFallbackVersions 能从临时仓库同步包版本、保留外部依赖并保持幂等', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-fallback-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'packages', 'dsh-plugin-alpha'), { recursive: true })
+  mkdirSync(join(dir, 'packages', 'dsh-plugin-toolchain', 'src'), { recursive: true })
+  writeFileSync(
+    join(dir, 'packages', 'dsh-plugin-alpha', 'package.json'),
+    JSON.stringify({ name: 'dsh-plugin-alpha', version: '0.9.1' }),
+  )
+  writeFileSync(
+    join(dir, 'packages', 'dsh-plugin-toolchain', 'package.json'),
+    JSON.stringify({ name: 'dsh-plugin-toolchain', version: '0.2.0' }),
+  )
+  const bootstrapPath = join(dir, 'packages', 'dsh-plugin-toolchain', 'src', 'bootstrap.mjs')
+  writeFileSync(
+    bootstrapPath,
+    [
+      'export const FALLBACK_PACKAGE_VERSIONS = Object.freeze({',
+      "  'dsh-plugin-alpha': '0.1.0',",
+      "  'dsh-plugin-toolchain': '0.1.1',",
+      "  'playwright-core': '1.59.1',",
+      '})',
+      '',
+    ].join('\n'),
+  )
+  const first = syncFallbackVersions({ rootDir: dir })
+  assert.equal(first.changed, true)
+  assert.equal(first.count, 3)
+  const updated = readFileSync(bootstrapPath, 'utf8')
+  assert.match(updated, /'dsh-plugin-alpha': '0\.9\.1',/)
+  assert.match(updated, /'dsh-plugin-toolchain': '0\.2\.0',/)
+  assert.match(updated, /'playwright-core': '1\.59\.1',/)
+
+  const second = syncFallbackVersions({ rootDir: dir })
+  assert.equal(second.changed, false, '第二次执行必须幂等')
 })
 
 test('Version Packages 机器人提交不被 husky 的生成物格式检查误拦', () => {

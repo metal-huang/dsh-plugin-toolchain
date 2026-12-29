@@ -107,7 +107,10 @@ export interface ResolvedCliInfo {
 }
 
 export function createAbortError(message?: string, cause?: unknown): Error
-export function createTimeoutError(command: string, timeoutMs: number): Error & { code: 'ETIMEDOUT' }
+export function createTimeoutError(
+  command: string,
+  timeoutMs: number,
+): Error & { code: 'ETIMEDOUT' }
 export function killProcessTree(
   child: unknown,
   options?: { taskkillTimeoutMs?: number },
@@ -167,7 +170,9 @@ export const TOOLCHAIN_LAYERS: readonly ToolchainLayerInfo[]
 export const TOOLCHAIN_PACKAGES: readonly ToolchainPackageInfo[]
 export const TOOLCHAIN_TIERS: Readonly<Record<ToolchainTierId, ToolchainTierSpec>>
 export function formatPackageMatrix(packages?: readonly ToolchainPackageInfo[]): string
-export function formatTiersSummary(tiers?: Readonly<Record<ToolchainTierId, ToolchainTierSpec>>): string
+export function formatTiersSummary(
+  tiers?: Readonly<Record<ToolchainTierId, ToolchainTierSpec>>,
+): string
 
 export const BOOTSTRAP_PROFILES: readonly BootstrapProfile[]
 export const FALLBACK_PACKAGE_VERSIONS: Readonly<Record<string, string>>
@@ -441,7 +446,10 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<{
 
 export function validateAuditRegistryUrl(rawUrl?: string | null, field?: string): string
 export function summarizeSecurityReport(sec: unknown): SecuritySummary | null
-export function validateToolArgs(schema: Record<string, unknown>, args: unknown): Record<string, unknown>
+export function validateToolArgs(
+  schema: Record<string, unknown>,
+  args: unknown,
+): Record<string, unknown>
 export function isFullAbsolutePath(value: unknown, platform?: NodeJS.Platform): boolean
 export function resolveSessionCwd(ctx: unknown, exec?: unknown): string | null
 export function resolveTargetDir(
@@ -505,10 +513,7 @@ export function runCompat(options?: {
   env?: NodeJS.ProcessEnv
 }): Promise<CompatResult>
 
-export function runPreflight(options?: {
-  dir?: string
-  baseCwd?: string | null
-}): PreflightResult
+export function runPreflight(options?: { dir?: string; baseCwd?: string | null }): PreflightResult
 
 export interface ReadOnlyToolDefinition<TOutput = unknown> {
   name: string
@@ -520,7 +525,10 @@ export interface ReadOnlyToolDefinition<TOutput = unknown> {
     render(args: unknown, value: TOutput): Array<{ type: 'text'; text: string }>
   }
   isConcurrencySafe: (args?: unknown) => boolean
-  execute(args: unknown, exec?: { signal?: AbortSignal; cwd?: string; agent?: unknown }): Promise<TOutput>
+  execute(
+    args: unknown,
+    exec?: { signal?: AbortSignal; cwd?: string; agent?: unknown },
+  ): Promise<TOutput>
   presentCall(args: unknown): {
     card: 'generic'
     kind: 'read'
@@ -565,7 +573,9 @@ export interface KeyMapMergeResult {
   skipped: Record<string, string>
 }
 
-export function resolveEffectiveE2eConfigName(dir?: string | null): 'dsh-e2e.config.mjs' | 'e2e.config.mjs'
+export function resolveEffectiveE2eConfigName(
+  dir?: string | null,
+): 'dsh-e2e.config.mjs' | 'e2e.config.mjs'
 export function mergeKeyMap(
   existing: Record<string, string> | null | undefined,
   existingAlt: Record<string, string> | null | undefined,
@@ -614,10 +624,7 @@ export interface UnresolvedIdentityReference {
   snippet: string
 }
 
-export type PublicTierBootstrapPlan = Omit<
-  TierBootstrapResult,
-  'resolvedDir' | 'packageJsonPath'
->
+export type PublicTierBootstrapPlan = Omit<TierBootstrapResult, 'resolvedDir' | 'packageJsonPath'>
 
 export interface ProjectPlanWrite {
   readonly path: string
@@ -626,7 +633,7 @@ export interface ProjectPlanWrite {
   readonly encoding?: 'buffer'
 }
 
-export type PrototypeDeliveryLayout = 'bundle' | 'root'
+export type PrototypeDeliveryLayout = 'bundle' | 'root' | 'broken-bundle'
 
 export interface PublicProjectPlan {
   ok: boolean
@@ -679,6 +686,7 @@ export interface PrototypeInfo {
   packageDir?: string
   deliveryLayout: PrototypeDeliveryLayout
   valid: boolean
+  invalidReason?: string
   packageName: string | null
   version: string | null
   description: string | null
@@ -731,6 +739,7 @@ export function listCreatedPrototypes(options?: {
 export function resolvePrototypePackageDir(protoDir: string): {
   packageDir: string
   deliveryLayout: PrototypeDeliveryLayout
+  invalidReason: string | null
 }
 export function planGraduate(options?: GraduateProjectOptions): ExecutableProjectPlan
 export function applyGraduate(options?: GraduateProjectOptions): ProjectPlanApplyResult

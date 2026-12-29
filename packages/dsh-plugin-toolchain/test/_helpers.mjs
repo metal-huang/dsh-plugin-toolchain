@@ -1,8 +1,12 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { runCli } from '../src/cli.mjs'
+
+const TOOLCHAIN_PKG_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
 
 export async function withTempDir(prefix, fn) {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -137,4 +141,125 @@ export function buildCleanBundleFixture(pkgName, version = '1.0.0') {
   const baseName = pkgName.split('/').pop()
   const tarballUrl = `https://registry.npmjs.org/${pkgName}/-/${baseName}-${version}.tgz`
   return { pkg, tgz, tarballUrl }
+}
+
+export function findNodeByTestId(node, testId) {
+  if (!node || typeof node !== 'object') return null
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findNodeByTestId(child, testId)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (node.props?.['data-testid'] === testId) return node
+  return findNodeByTestId(node.children || [], testId)
+}
+
+export function extractNodeText(node) {
+  if (node == null || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(extractNodeText).join('')
+  return extractNodeText(node.children || [])
+}
+
+export function createStatefulVmClient(routes) {
+  const code = readFileSync(join(TOOLCHAIN_PKG_DIR, 'client.js'), 'utf8')
+  let loaded = null
+  const states = []
+  const refs = []
+  const effectDeps = []
+  const cleanups = []
+  let sIdx = 0
+  let rIdx = 0
+  let eIdx = 0
+  let pendingEffects = []
+
+  const fakeReact = {
+    createElement(type, props, ...children) {
+      return { type, props: props || {}, children }
+    },
+    useState(init) {
+      const idx = sIdx++
+      if (!(idx in states)) states[idx] = typeof init === 'function' ? init() : init
+      return [
+        states[idx],
+        (val) => {
+          states[idx] = typeof val === 'function' ? val(states[idx]) : val
+        },
+      ]
+    },
+    useRef(init) {
+      const idx = rIdx++
+      if (!(idx in refs)) refs[idx] = { current: init }
+      return refs[idx]
+    },
+    useEffect(fn, deps) {
+      const idx = eIdx++
+      const prev = effectDeps[idx]
+      const changed =
+        !prev || !deps || prev.length !== deps.length || deps.some((d, i) => !Object.is(d, prev[i]))
+      if (changed) {
+        effectDeps[idx] = deps ? [...deps] : null
+        pendingEffects.push({ idx, fn })
+      }
+    },
+  }
+
+  const routeFetch = async (url, init = {}) => {
+    const pathname = new URL(String(url)).pathname
+    const route = routes.get(pathname)
+    if (!route)
+      return new Response(JSON.stringify({ ok: false, error: 'not found' }), { status: 404 })
+    return route.fetch(new Request(String(url), init))
+  }
+
+  vm.runInNewContext(code, {
+    window: { __ModuleLoader__: { load: (entry) => (loaded = entry) } },
+    document: { baseURI: 'http://127.0.0.1/' },
+    URL,
+    AbortController,
+    Request,
+    Response,
+    fetch: routeFetch,
+  })
+
+  const slotRegs = new Map()
+  const mod = loaded.factory((id) => (id === 'react' ? fakeReact : null))
+  mod.apply({
+    effect(fn) {
+      if (typeof fn === 'function') fn()
+    },
+    locale: { register: () => () => {}, bind: () => (k) => k },
+    slots: {
+      inject: (_n, fn) => fn(),
+      register: (meta, Comp) => slotRegs.set(meta.name, Comp),
+    },
+  })
+
+  return {
+    resetHooks() {
+      for (const c of cleanups) if (typeof c === 'function') c()
+      states.length = 0
+      refs.length = 0
+      effectDeps.length = 0
+      cleanups.length = 0
+    },
+    render(slotName, props) {
+      sIdx = 0
+      rIdx = 0
+      eIdx = 0
+      pendingEffects = []
+      const tree = slotRegs.get(slotName)(props)
+      for (const ef of pendingEffects) {
+        if (typeof cleanups[ef.idx] === 'function') cleanups[ef.idx]()
+        cleanups[ef.idx] = ef.fn()
+      }
+      return tree
+    },
+  }
+}
+
+export async function flushMicrotasks() {
+  for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 10))
 }

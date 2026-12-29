@@ -71,14 +71,33 @@ function spawnCmd(cmd, args, opts) {
   return spawn(cmd, args, opts)
 }
 
-function run(cmd, args, opts) {
+function run(cmd, args, opts = {}) {
+  const { timeoutMs, ...spawnOpts } = opts || {}
   return new Promise((resolve, reject) => {
-    const child = spawnCmd(cmd, args, opts)
+    const child = spawnCmd(cmd, args, {
+      ...spawnOpts,
+      ...(timeoutMs ? { detached: process.platform !== 'win32' } : {}),
+    })
     let out = ''
+    let settled = false
+    let timer = null
+    const finish = (err, val) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      if (err) reject(err)
+      else resolve(val)
+    }
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        void killChild(child).finally(() => finish(null, { code: null, out, timedOut: true }))
+      }, timeoutMs)
+      timer.unref?.()
+    }
     child.stdout?.on('data', (d) => (out += d))
     child.stderr?.on('data', (d) => (out += d))
-    child.once('error', reject)
-    child.once('exit', (code) => resolve({ code, out }))
+    child.once('error', (err) => finish(err))
+    child.once('exit', (code) => finish(null, { code, out, timedOut: false }))
   })
 }
 
@@ -1229,10 +1248,20 @@ export function shouldRemoveHome({ ownHome, keepHome } = {}) {
 }
 
 const SILENT_EMPTY_EXIT_HINT =
-  'dsh CLI 退出码 0 但无输出——DSH 0.3+/0.4+ 依赖 import.meta.main（要求 Node ^24.22.3 || >=26.13.1），当前 Node 版本过低会静默退出，请升级 Node'
+  'dsh CLI 退出码 0 但无输出——可能原因包括当前 Node 版本未满足 DSH engines.node（^24.22.3 || >=26.13.1）或运行时缺少 import.meta.main 支持（Node 22.18.0+ / 24.2.0+），请核对 Node 版本与 DSH CLI 路径'
 
 function formatSilentEmptyExitDetail(dshCli) {
   return `${SILENT_EMPTY_EXIT_HINT}（当前 CLI: ${dshCli}，Node: ${process.version}）`
+}
+
+function describeVersionProbe(ver) {
+  if (!ver) return '--version 探测失败'
+  if (ver.timedOut) return '--version 探测超时(5000ms)'
+  const out =
+    String(ver.out || '')
+      .trim()
+      .slice(0, 400) || '(空)'
+  return `--version 探测: code=${ver.code}，输出=${out}`
 }
 
 async function ensureProfileCreated(profDir, made, { dshCli, env, dshHome }) {
@@ -1249,11 +1278,15 @@ async function ensureProfileCreated(profDir, made, { dshCli, env, dshHome }) {
   if (created !== null) return
   const raw = String(made.out || '').trim()
   if (!raw) {
-    const ver = await run(dshCli, ['--version'], { env, cwd: dshHome }).catch(() => null)
-    if (ver && ver.code === 0 && !String(ver.out || '').trim()) {
+    const ver = await run(dshCli, ['--version'], { env, cwd: dshHome, timeoutMs: 5000 }).catch(
+      () => null,
+    )
+    if (ver && !ver.timedOut && ver.code === 0 && !String(ver.out || '').trim()) {
       throw new Error(`创建 profile 失败：${formatSilentEmptyExitDetail(dshCli)}`)
     }
-    throw new Error(`创建 profile 失败：${formatSilentEmptyExitDetail(dshCli)}`)
+    throw new Error(
+      `创建 profile 失败：dsh 退出码 0 但未生成 ${join(profDir, 'package.json')}（${describeVersionProbe(ver)}）`,
+    )
   }
   throw new Error(
     `创建 profile 失败：dsh 退出码 0 但未生成 ${join(profDir, 'package.json')}:\n${raw.slice(-2000)}`,
