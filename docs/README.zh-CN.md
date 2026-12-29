@@ -2,7 +2,7 @@
 
 [English](../README.md) | 简体中文
 
-**面向 DeepSeek Harness（DSH）的四层 14 包插件工程工具链：覆盖装前离线安全验货、软件状态隔离测试、浏览器 E2E 与交替配对 A/B 基准。**
+**面向 DeepSeek Harness（DSH）的四层 14 包插件工程工具链：覆盖装前离线安全验货、软件状态隔离测试、浏览器 E2E 与交替配对 A/B 基准。** 完整四层架构说明见 [DSH 工具链架构指南](https://metal-huang.github.io/dsh/toolchain/)，热门前 30 社区插件离线体检与 20 轮启动 / 30 轮对话实测见 [DSH 热门插件体检报告](https://metal-huang.github.io/dsh-plugin-toolchain/report/)。
 
 只需记住一个包名：**`dsh-plugin-toolchain`**。它既是装在 DSH 宿主内的极轻纯 JS 入口（原生 `SkillProvider` + 5 个只读 Agent 工具 + 统一 CLI，零浏览器与原生编译依赖），也能在目标插件仓库按需引导 `minimal` / `e2e` 两档测试依赖。
 
@@ -11,15 +11,15 @@
 ### 1. 在 DSH 宿主安装（`host` 档 — 普通用户与插件作者通用）
 
 ```bash
-dsh plugin add dsh-plugin-toolchain
+dsh plugin add dsh-plugin-toolchain@latest
 ```
 
-自动挂载内置 `dsh-plugin-toolchain` 技能与 5 个纯只读 Agent 工具（`dsh_toolchain_audit_package`、`dsh_toolchain_diagnose`、`dsh_toolchain_publish_check`、`dsh_toolchain_compat`、`dsh_toolchain_preflight`），不引入 Playwright 或安装脚本。
+自动挂载内置 `dsh-plugin-toolchain` 技能与 5 个纯只读 Agent 工具（`dsh_toolchain_audit_package`、`dsh_toolchain_diagnose`、`dsh_toolchain_publish_check`、`dsh_toolchain_compat`、`dsh_toolchain_preflight`），不引入 Playwright 或安装脚本。建议附带 `@latest` 以避免命中旧缓存。
 
 ### 2. 装前离线安全验货（零代码执行）
 
 ```bash
-npx dsh-plugin-toolchain audit <npm包名或spec> --deps-tree
+npx dsh-plugin-toolchain@latest audit <npm包名或spec> --deps-tree
 ```
 
 纯 Node 安全下载并解包校验，不执行任何生命周期脚本：检出原生二进制与改后缀魔数命中、可执行脚本、wasm、`node_modules` 夹带、高危原生依赖以及递归传递依赖安装钩子。
@@ -28,10 +28,10 @@ npx dsh-plugin-toolchain audit <npm包名或spec> --deps-tree
 
 ```bash
 # 轻量纯 Node 开发测试档（零浏览器依赖）
-npx dsh-plugin-toolchain init --dir . --profile minimal
+npx dsh-plugin-toolchain@latest init --dir . --profile minimal
 
 # 全量浏览器 E2E + 交替配对 A/B 基准档（叠加在 minimal 之上）
-npx dsh-plugin-toolchain init --dir . --profile e2e
+npx dsh-plugin-toolchain@latest init --dir . --profile e2e
 pnpm install
 ```
 

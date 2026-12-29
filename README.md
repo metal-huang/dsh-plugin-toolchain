@@ -1,8 +1,13 @@
 # dsh-plugin-toolchain
 
+[![CI](https://github.com/metal-huang/dsh-plugin-toolchain/actions/workflows/ci.yml/badge.svg)](https://github.com/metal-huang/dsh-plugin-toolchain/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/dsh-plugin-toolchain.svg)](https://www.npmjs.com/package/dsh-plugin-toolchain)
+[![Node.js >=22.15.0](https://img.shields.io/badge/node-%3E%3D22.15.0-brightgreen.svg)](https://nodejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 English | [简体中文](./docs/README.zh-CN.md)
 
-**A 4-layer, 14-package engineering, pre-install security auditing, state-isolated testing, and paired A/B benchmarking toolchain for DeepSeek Harness (DSH) plugins.** See the [DSH Toolchain Architecture Guide](https://metal-huang.github.io/dsh/toolchain/) and the [DeepSeek Harness Open-Source Ecosystem](https://metal-huang.github.io/dsh/) for full layer breakdowns and production plugin references.
+**A 4-layer, 14-package engineering, pre-install security auditing, state-isolated testing, and paired A/B benchmarking toolchain for DeepSeek Harness (DSH) plugins.** See the [DSH Toolchain Architecture Guide](https://metal-huang.github.io/dsh/toolchain/), the [DSH Top-30 Plugin Security & Latency Benchmark Report](https://metal-huang.github.io/dsh-plugin-toolchain/report/), and the [DeepSeek Harness Open-Source Ecosystem](https://metal-huang.github.io/dsh/) for full layer breakdowns, real-world measurements, and production plugin references.
 
 You only need to remember one package name: **`dsh-plugin-toolchain`**. It acts as the ultra-light pure-JS entry inside DSH (native `SkillProvider` + 5 read-only Agent tools + CLI, zero browser or native build dependencies) and bootstraps heavier testing tiers (`minimal` / `e2e`) into plugin repositories on demand.
 
@@ -11,15 +16,15 @@ You only need to remember one package name: **`dsh-plugin-toolchain`**. It acts 
 ### 1. Inside DSH (`host` tier — end users & plugin authors)
 
 ```bash
-dsh plugin add dsh-plugin-toolchain
+dsh plugin add dsh-plugin-toolchain@latest
 ```
 
-Adds the bundled `dsh-plugin-toolchain` skill and 5 strictly read-only Agent tools (`dsh_toolchain_audit_package`, `dsh_toolchain_diagnose`, `dsh_toolchain_publish_check`, `dsh_toolchain_compat`, `dsh_toolchain_preflight`) with zero Playwright/browser dependencies and zero install scripts.
+Adds the bundled `dsh-plugin-toolchain` skill and 5 strictly read-only Agent tools (`dsh_toolchain_audit_package`, `dsh_toolchain_diagnose`, `dsh_toolchain_publish_check`, `dsh_toolchain_compat`, `dsh_toolchain_preflight`) with zero Playwright/browser dependencies and zero install scripts. Use `@latest` to avoid stale npm/npx cache hits on upgrades.
 
 ### 2. Pre-Install Offline Security Audit (zero execution)
 
 ```bash
-npx dsh-plugin-toolchain audit <npm-package-spec> --deps-tree
+npx dsh-plugin-toolchain@latest audit <npm-package-spec> --deps-tree
 ```
 
 Downloads and extracts the tarball safely in pure Node without running any lifecycle scripts — reporting binary magic bytes (including disguised binaries), script executables, wasm modules, bundled `node_modules`, native deps, and recursive transitive install hooks.
@@ -28,10 +33,10 @@ Downloads and extracts the tarball safely in pure Node without running any lifec
 
 ```bash
 # Pure-Node dev/test tier (zero browser dependencies)
-npx dsh-plugin-toolchain init --dir . --profile minimal
+npx dsh-plugin-toolchain@latest init --dir . --profile minimal
 
 # Full browser E2E + paired interleaved A/B benchmark tier (extends minimal)
-npx dsh-plugin-toolchain init --dir . --profile e2e
+npx dsh-plugin-toolchain@latest init --dir . --profile e2e
 pnpm install
 ```
 
