@@ -25,7 +25,7 @@ window.__ModuleLoader__.load({
       tabTitle: 'Plugin Tools',
       auditHeading: 'Pre-install Package Check',
       auditPlaceholder: 'Enter npm package name or exact version',
-      auditButton: 'Run Static Check',
+      auditButton: 'Audit Package',
       auditRunning: 'Checking...',
       auditDepsTree: 'Also scan transitive dependency install scripts',
       auditNote: 'Static analysis only — never executes target plugin code.',
@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
       modeCreate: 'Create New Project',
       modeGraduate: 'Graduate Create-Mode Prototype',
       noWorkspaceHint: 'No authorized workspace detected. Run CLI inside your plugin directory:',
-      runStaticInspect: 'Run Static Check',
+      runStaticInspect: 'Inspect Project',
       verifyNotice:
         'Isolated verification (--unit / --load) isolates DSH_HOME state, not OS permissions.',
       recentHeading: 'Recent Checks',
@@ -160,6 +160,8 @@ window.__ModuleLoader__.load({
         fontSize: '12px',
         cursor: 'pointer',
       },
+      btnStyle: (base, disabled) =>
+        disabled ? { ...base, opacity: 0.5, cursor: 'not-allowed' } : base,
       code: {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
         fontSize: '12px',
@@ -411,7 +413,7 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 disabled: auditBusy || !spec.trim(),
-                style: styles.btnPrimary,
+                style: styles.btnStyle(styles.btnPrimary, auditBusy || !spec.trim()),
                 'data-testid': 'toolchain-audit-btn',
                 onClick: runAudit,
               },
@@ -452,6 +454,7 @@ window.__ModuleLoader__.load({
               'button',
               {
                 type: 'button',
+                'data-testid': 'toolchain-mode-inspect',
                 style: devMode === 'inspect' ? styles.btnPrimary : styles.btnSecondary,
                 onClick: () => setDevMode('inspect'),
               },
@@ -461,6 +464,7 @@ window.__ModuleLoader__.load({
               'button',
               {
                 type: 'button',
+                'data-testid': 'toolchain-mode-create',
                 style: devMode === 'create' ? styles.btnPrimary : styles.btnSecondary,
                 onClick: () => setDevMode('create'),
               },
@@ -470,6 +474,7 @@ window.__ModuleLoader__.load({
               'button',
               {
                 type: 'button',
+                'data-testid': 'toolchain-mode-graduate',
                 style: devMode === 'graduate' ? styles.btnPrimary : styles.btnSecondary,
                 onClick: () => {
                   setDevMode('graduate')
@@ -521,7 +526,8 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         disabled: devBusy || !selectedProj,
-                        style: styles.btnPrimary,
+                        style: styles.btnStyle(styles.btnPrimary, devBusy || !selectedProj),
+                        'data-testid': 'toolchain-inspect-project-btn',
                         onClick: runInspectProject,
                       },
                       t('runStaticInspect'),
@@ -615,7 +621,8 @@ window.__ModuleLoader__.load({
                         {
                           type: 'button',
                           disabled: devBusy,
-                          style: styles.btnPrimary,
+                          style: styles.btnStyle(styles.btnPrimary, devBusy),
+                          'data-testid': 'toolchain-preview-create-btn',
                           onClick: () => runProjectPlan('create'),
                         },
                         'Preview Plan',
@@ -624,7 +631,10 @@ window.__ModuleLoader__.load({
                     planPreview && planPreview.kind === 'create'
                       ? h(
                           'div',
-                          { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+                          {
+                            'data-testid': 'toolchain-create-preview',
+                            style: { display: 'flex', flexDirection: 'column', gap: '6px' },
+                          },
                           h(
                             'p',
                             { style: styles.muted },
@@ -672,7 +682,8 @@ window.__ModuleLoader__.load({
                             {
                               type: 'button',
                               disabled: devBusy || !selectedProto,
-                              style: styles.btnPrimary,
+                              style: styles.btnStyle(styles.btnPrimary, devBusy || !selectedProto),
+                              'data-testid': 'toolchain-preview-graduate-btn',
                               onClick: () => runProjectPlan('graduate'),
                             },
                             'Preview Graduate',
@@ -681,7 +692,10 @@ window.__ModuleLoader__.load({
                     planPreview && planPreview.kind === 'graduate'
                       ? h(
                           'div',
-                          { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+                          {
+                            'data-testid': 'toolchain-graduate-preview',
+                            style: { display: 'flex', flexDirection: 'column', gap: '6px' },
+                          },
                           h(
                             'p',
                             { style: styles.muted },
@@ -790,7 +804,7 @@ window.__ModuleLoader__.load({
             {
               type: 'button',
               disabled: busy,
-              style: styles.btnSecondary,
+              style: styles.btnStyle(styles.btnSecondary, busy),
               'data-testid': 'toolchain-detail-scan-btn',
               onClick: triggerScan,
             },

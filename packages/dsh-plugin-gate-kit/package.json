@@ -9,6 +9,16 @@
   },
   "type": "module",
   "description": "Minimum gate bootstrap for DSH plugin repos: cross-OS native-package preflight (jscpd etc. platform mismatch) plus `init` to scaffold a gate/ preflight into a repo. Full four-layer gate (four hooks + three ratchets) is out of this package's scope.",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
+  },
+  "dshTestedOn": [
+    "0.2.2-rc.5",
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4",
+    "0.4.0-rc.1"
+  ],
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -43,13 +53,5 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5",
-    "node": ">=22.15.0"
-  },
-  "dshTestedOn": [
-    "0.2.2-rc.5",
-    "0.2.3-alpha.2"
-  ]
+  }
 }

@@ -14,6 +14,10 @@ jobs:
       - run: pnpm run check
   e2e-selfcheck:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh_version: ['0.2.2-rc.5', '0.4.0-rc.1']
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -22,7 +26,7 @@ jobs:
           node-version: 24
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - run: npm install --prefix /tmp/dsh-cli --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5
+      - run: npm install --prefix /tmp/dsh-cli --no-audit --no-fund @deepseek-ai/dsh@${{ matrix.dsh_version }}
       - run: google-chrome --version
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
       - name: Toolchain e2e smoke (generated plugin, not repo product)
@@ -30,3 +34,14 @@ jobs:
           DSH_CLI: /tmp/dsh-cli/node_modules/.bin/dsh
           DSH_E2E_CHANNEL: chrome
         run: pnpm run e2e:smoke
+      - name: Verify dsh-plugin-toolchain load probe (DSH 0.4.0-rc.1)
+        if: matrix.dsh_version == '0.4.0-rc.1'
+        env:
+          DSH_CLI: /tmp/dsh-cli/node_modules/.bin/dsh
+        run: node packages/dsh-plugin-toolchain/bin/dsh-plugin-toolchain.mjs verify --dir packages/dsh-plugin-toolchain --load --json
+      - name: Toolchain Plugins-page UI E2E (DSH 0.4.0-rc.1)
+        if: matrix.dsh_version == '0.4.0-rc.1'
+        env:
+          DSH_CLI: /tmp/dsh-cli/node_modules/.bin/dsh
+          DSH_E2E_CHANNEL: chrome
+        run: node gate/toolchain-ui-e2e.mjs

@@ -9,6 +9,16 @@
   },
   "type": "module",
   "description": "Plugin-agnostic DSH plugin E2E: isolated dsh web + self-contained mock + Playwright + perception (events/screenshots/trace/asserts). Install the package, follow the bundled skill, plug your plugin into DSH E2E.",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
+  },
+  "dshTestedOn": [
+    "0.2.2-rc.5",
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4",
+    "0.4.0-rc.1"
+  ],
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -72,13 +82,5 @@
     "dsh-plugin-ui-actions": "^0.2.15",
     "dsh-session-assert": "^0.2.1",
     "playwright-core": "^1.49.0"
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5",
-    "node": ">=22.15.0"
-  },
-  "dshTestedOn": [
-    "0.2.2-rc.5",
-    "0.2.3-alpha.2"
-  ]
+  }
 }

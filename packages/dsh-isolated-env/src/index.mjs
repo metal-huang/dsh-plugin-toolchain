@@ -1228,6 +1228,38 @@ export function shouldRemoveHome({ ownHome, keepHome } = {}) {
   return Boolean(ownHome) && !keepHome
 }
 
+const SILENT_EMPTY_EXIT_HINT =
+  'dsh CLI 退出码 0 但无输出——DSH 0.3+/0.4+ 依赖 import.meta.main（要求 Node ^24.22.3 || >=26.13.1），当前 Node 版本过低会静默退出，请升级 Node'
+
+function formatSilentEmptyExitDetail(dshCli) {
+  return `${SILENT_EMPTY_EXIT_HINT}（当前 CLI: ${dshCli}，Node: ${process.version}）`
+}
+
+async function ensureProfileCreated(profDir, made, { dshCli, env, dshHome }) {
+  if (made.code !== 0) {
+    // 最常见的失败原因是根本没装 DSH / DSH_CLI 指错。给出可行动提示，而不是只丢 dsh 的原始报错。
+    const raw = String(made.out || '').trim()
+    const hint =
+      `\n可能原因：① 未安装 DSH 运行时；② DSH_CLI 未设置或指向了不存在的路径。\n` +
+      `当前使用的 dsh CLI: ${dshCli}\n` +
+      `请安装 DSH 后设置环境变量 DSH_CLI 指向它（Windows 桌面版通常在 ...\\resources\\runtime\\cli\\bin\\dsh.cmd）。`
+    throw new Error(`创建 profile 失败(code=${made.code}):\n${raw.slice(-2000)}${hint}`)
+  }
+  const created = await readFile(join(profDir, 'package.json'), 'utf8').catch(() => null)
+  if (created !== null) return
+  const raw = String(made.out || '').trim()
+  if (!raw) {
+    const ver = await run(dshCli, ['--version'], { env, cwd: dshHome }).catch(() => null)
+    if (ver && ver.code === 0 && !String(ver.out || '').trim()) {
+      throw new Error(`创建 profile 失败：${formatSilentEmptyExitDetail(dshCli)}`)
+    }
+    throw new Error(`创建 profile 失败：${formatSilentEmptyExitDetail(dshCli)}`)
+  }
+  throw new Error(
+    `创建 profile 失败：dsh 退出码 0 但未生成 ${join(profDir, 'package.json')}:\n${raw.slice(-2000)}`,
+  )
+}
+
 /**
  * @param {{plugin:string, home?:string, profileName?:string, port?:number, timeoutMs?:number, extraPatch?:string, dshCli?:string, keepHome?:boolean}} opts
  * @returns {Promise<{url:string, dshHome:string, port:number, stop:()=>Promise<void>, log:()=>string}>}
@@ -1292,15 +1324,7 @@ export async function startInstance(opts) {
         ['--profile', profileName, '--from-default-profile', 'web', '--dump-config'],
         { env, cwd: dshHome },
       )
-      if (made.code !== 0) {
-        // 最常见的失败原因是根本没装 DSH / DSH_CLI 指错。给出可行动提示，而不是只丢 dsh 的原始报错。
-        const raw = String(made.out || '').trim()
-        const hint =
-          `\n可能原因：① 未安装 DSH 运行时；② DSH_CLI 未设置或指向了不存在的路径。\n` +
-          `当前使用的 dsh CLI: ${dshCli}\n` +
-          `请安装 DSH 后设置环境变量 DSH_CLI 指向它（Windows 桌面版通常在 ...\\resources\\runtime\\cli\\bin\\dsh.cmd）。`
-        throw new Error(`创建 profile 失败(code=${made.code}):\n${raw.slice(-2000)}${hint}`)
-      }
+      await ensureProfileCreated(profDir, made, { dshCli, env, dshHome })
     }
 
     // 2) 接线目标插件（读取其 package.json 名称）。
@@ -1356,7 +1380,8 @@ export async function startInstance(opts) {
         if (!done) {
           done = true
           clearTimeout(timer)
-          reject(new Error(`dsh web 提前退出(${code}):\n${log.slice(-3000)}`))
+          const extra = code === 0 && !log.trim() ? `\n${formatSilentEmptyExitDetail(dshCli)}` : ''
+          reject(new Error(`dsh web 提前退出(${code}):\n${log.slice(-3000)}${extra}`))
         }
       })
     })

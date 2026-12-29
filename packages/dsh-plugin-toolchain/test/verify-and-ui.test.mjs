@@ -283,6 +283,15 @@ describe('Verify regressions: E2E bin resolution, partial status, IPC noise, dis
   })
 })
 
+function validDummyToolSnippet(toolName, extraBody = '') {
+  return [
+    extraBody,
+    `  ctx.tools?.register({ name: ${JSON.stringify(toolName)}, description: 'demo', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object', properties: {} }, render: () => [] }, async execute() { return {} } })`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 describe('Verify resilience: IPC stdout noise, disposer fail, V2 runtime & lock recovery (P1-5, P1-6, P1-7)', () => {
   it('survives plugin stdout noise via IPC, fails V2 on disposer throw & non-zero dump, and marks missing dsh CLI partial (P1-5 & P1-7)', async () => {
     await withTempDir('tc-ipc-v2-', async (root) => {
@@ -308,15 +317,10 @@ describe('Verify resilience: IPC stdout noise, disposer fail, V2 runtime & lock 
       // 1. Noisy console.log + process.stdout.write inside apply() must not corrupt IPC report
       writeFileSync(
         join(dir, 'index.js'),
-        [
-          "export const name = 'dsh-noisy-demo'",
-          'export function apply(ctx) {',
-          "  console.log('STDOUT_NOISE_BEFORE_IPC {invalid-json')",
-          "  process.stdout.write('RAW_STDOUT_NOISE\\n')",
-          "  ctx.tools?.register({ name: 'noisy_demo_tool' })",
-          '}',
-          '',
-        ].join('\n'),
+        `export const name = 'dsh-noisy-demo'\nexport function apply(ctx) {\n${validDummyToolSnippet(
+          'noisy_demo_tool',
+          "  console.log('STDOUT_NOISE_BEFORE_IPC {invalid-json')\n  process.stdout.write('RAW_STDOUT_NOISE\\n')",
+        )}\n}\n`,
       )
       const noisyRep = await runVerify({ dir, stages: ['static', 'load'], dshCli: okStub })
       assert.equal(noisyRep.ok, true)
@@ -485,7 +489,7 @@ describe('Verify resilience: IPC stdout noise, disposer fail, V2 runtime & lock 
       })
       writeFileSync(
         join(dir, 'index.js'),
-        "export const name = 'dsh-lock-demo'\nexport function apply(ctx) { ctx.tools?.register({ name: 'lock_ok_tool' }) }\n",
+        `export const name = 'dsh-lock-demo'\nexport function apply(ctx) {\n${validDummyToolSnippet('lock_ok_tool')}\n}\n`,
       )
       const immediateAfterTimeout = await runVerify({
         dir,
@@ -615,7 +619,8 @@ describe('ToolchainService & Connection Fetch routes security boundary', () => {
       assert.equal(routes.size, 0)
 
       // 7. Full apply(ctx) wires connection routes cleanly under strict Cordis inject proxy
-      // and reads authorized workspaces via scope.get('workspaceRegistry') without throwing.
+      // and reads authorized workspaces via scope.get('workspaceRegistry') without throwing
+      // (both legacy 0.2/0.3 ws.path and 0.4.0 defaultEnvironmentId + environments API).
       const applyRoutes = new Map()
       const fullDisposers = []
       const strictScope = new Proxy(
@@ -670,6 +675,77 @@ describe('ToolchainService & Connection Fetch routes security boundary', () => {
   })
 })
 
+describe('DSH 0.4.0 Workspace Environments API compatibility (P0-1)', () => {
+  it('reads authorized workspaces from defaultEnvironmentId + environments.get() multi-dir and mainDirectory() fallback', async () => {
+    await withTempDir('tc-v04-ws-', async (root) => {
+      const wsExtraA = join(root, 'ws-env-a')
+      const wsExtraB = join(root, 'ws-env-b')
+      const wsFallback = join(root, 'ws-env-main')
+      mkdirSync(wsExtraA, { recursive: true })
+      mkdirSync(wsExtraB, { recursive: true })
+      mkdirSync(wsFallback, { recursive: true })
+      const v04Routes = new Map()
+      const v04Disposers = []
+      const v04Scope = {
+        connection: {
+          fetch: {
+            register(def) {
+              v04Routes.set(def.path, def)
+              return () => v04Routes.delete(def.path)
+            },
+          },
+        },
+        get(serviceName) {
+          if (serviceName !== 'workspaceRegistry') return undefined
+          return {
+            list: () => [
+              { id: 'w1', defaultEnvironmentId: 'env-multi' },
+              { id: 'w2', defaultEnvironmentId: 'env-fallback' },
+            ],
+            environments: {
+              get(envId) {
+                if (envId !== 'env-multi') return null
+                return {
+                  id: envId,
+                  resources: [
+                    { kind: 'dir', path: wsExtraA },
+                    { kind: 'file', path: join(wsExtraA, 'ignored.txt') },
+                    { kind: 'dir', path: wsExtraB },
+                    { kind: 'dir', path: wsExtraA },
+                  ],
+                }
+              },
+              mainDirectory(envId) {
+                return envId === 'env-fallback' ? wsFallback : null
+              },
+            },
+          }
+        },
+      }
+      apply({
+        inject(services, mount) {
+          if (services.includes('connection')) {
+            const d = mount(v04Scope)
+            if (typeof d === 'function') v04Disposers.push(d)
+          }
+        },
+      })
+      const v04OvRes = await v04Routes.get(CONNECTION_ROUTES.overview).fetch(
+        new Request('http://127.0.0.1/api/dsh-plugin-toolchain/overview', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        }),
+      )
+      assert.equal(v04OvRes.status, 200)
+      const v04Ov = await v04OvRes.json()
+      assert.equal(v04Ov.workspaces.length, 3, 'multi-dir + mainDirectory fallback deduped to 3')
+      for (const d of v04Disposers) d()
+      assert.equal(v04Routes.size, 0)
+    })
+  })
+})
+
 describe('Official Plugins-page Client UI (client.js) contract & budget', () => {
   it('stays under 20 KiB gzipped, zero primitives imports, and registers all 3 Plugins-page slots cleanly', () => {
     const clientPath = join(PKG_DIR, 'client.js')
@@ -681,6 +757,12 @@ describe('Official Plugins-page Client UI (client.js) contract & budget', () => 
       'must NEVER import dsh-client-ui-primitives',
     )
     assert.match(code, /--dsw-alias-/, 'must use official --dsw-alias-* theme tokens')
+    assert.match(code, /auditButton:\s*'Audit Package'/)
+    assert.match(code, /runStaticInspect:\s*'Inspect Project'/)
+    assert.match(code, /toolchain-mode-create/)
+    assert.match(code, /toolchain-preview-create-btn/)
+    assert.match(code, /toolchain-inspect-project-btn/)
+    assert.match(code, /cursor:\s*'not-allowed'/)
 
     const gzBytes = gzipSync(Buffer.from(code, 'utf8')).length
     assert.ok(gzBytes <= 20 * 1024, `client.js gzip (${gzBytes}B) exceeded 20 KiB budget`)
@@ -1038,6 +1120,66 @@ describe('Scoped npm audit -> ToolchainService cache -> zero-scan overview -> VM
       } finally {
         disposeRoutes()
       }
+    })
+  })
+})
+
+describe('V2 load probe enforces official DSH tools.register contract (P0-3)', () => {
+  it('fails V2 load loudly when a tool uses legacy inputSchema or omits output.{schema,render}', async () => {
+    await withTempDir('tc-tool-contract-', async (root) => {
+      const legacyDir = join(root, 'bad-input-schema')
+      applyCreate({ dir: legacyDir, name: 'dsh-bad-schema', template: 'host-tool' })
+      writeFileSync(
+        join(legacyDir, 'index.js'),
+        [
+          'export function apply(ctx) {',
+          '  ctx.tools?.register({',
+          "    name: 'bad_legacy_tool',",
+          "    description: 'Uses deprecated inputSchema',",
+          "    inputSchema: { type: 'object', properties: {} },",
+          '    async execute() { return { ok: true } },',
+          '  })',
+          '}',
+          '',
+        ].join('\n'),
+      )
+      const legacyRep = await runVerify({
+        dir: legacyDir,
+        stages: ['load'],
+        dshCli: '__nonexistent_dsh__',
+      })
+      assert.equal(legacyRep.ok, false)
+      assert.equal(legacyRep.status, 'failed')
+      assert.equal(legacyRep.results.load.status, 'failed')
+      assert.equal(legacyRep.results.load.layers.plugin.hostActivated, false)
+      assert.match(legacyRep.results.load.layers.plugin.error, /inputSchema.*parameters/i)
+
+      const noOutDir = join(root, 'bad-missing-output')
+      applyCreate({ dir: noOutDir, name: 'dsh-no-output', template: 'host-tool' })
+      writeFileSync(
+        join(noOutDir, 'index.js'),
+        [
+          'export function apply(ctx) {',
+          '  ctx.tools?.register({',
+          "    name: 'missing_output_tool',",
+          "    description: 'Missing output schema and render',",
+          "    parameters: { type: 'object', properties: {} },",
+          '    async execute() { return { ok: true } },',
+          '  })',
+          '}',
+          '',
+        ].join('\n'),
+      )
+      const noOutRep = await runVerify({
+        dir: noOutDir,
+        stages: ['load'],
+        dshCli: '__nonexistent_dsh__',
+      })
+      assert.equal(noOutRep.ok, false)
+      assert.equal(noOutRep.status, 'failed')
+      assert.equal(noOutRep.results.load.status, 'failed')
+      assert.equal(noOutRep.results.load.layers.plugin.hostActivated, false)
+      assert.match(noOutRep.results.load.layers.plugin.error, /output.*schema.*render/i)
     })
   })
 })

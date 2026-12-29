@@ -132,6 +132,7 @@ Two precision notes:
 
 - `startInstance` itself only reads `opts.home`. It does **not** read the `DSH_E2E_HOME` environment variable — that variable is consumed by callers such as `dsh-plugin-e2e`, which pass it in as `home`.
 - `sweep()` additionally treats the current `DSH_E2E_HOME` **and** `DSH_HOME` values as user assets and persists them on the spot, so an env-var home is protected even if it sits under this library's own prefixes.
+- **DSH 0.4.0+ `workspace.json` schema upgrade (one-way):** once a `keepHome: true` (or pre-warmed `home`) directory is booted with DSH `0.4.0-rc.1` or newer, `storages/workspace.json` is automatically migrated to schema v3 and cannot be downgraded or reused by DSH `0.3.x`. Keep separate homes per major/minor DSH series.
 
 Plugin relinking uses `removeTempLink(linkPath, profileRoot)`: it calls `lstat` first, only unlinks a confirmed symlink/junction, rejects ordinary files and non-empty real directories, and uses `rmdir` only for an empty legacy placeholder. The target must be strictly inside `allowedRoot` (the system temp root by default), never the root itself. Both web and stdio wiring pass their validated profile root, so a caller-provided stdio home outside the system temp directory works without weakening the default boundary.
 

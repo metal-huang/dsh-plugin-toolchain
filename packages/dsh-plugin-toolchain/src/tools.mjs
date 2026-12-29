@@ -295,16 +295,22 @@ function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersi
   })
 }
 
+const SILENT_EMPTY_EXIT_HINT =
+  'dsh CLI 退出码 0 但无输出——DSH 0.3+/0.4+ 依赖 import.meta.main（要求 Node ^24.22.3 || >=26.13.1），当前 Node 版本过低会静默退出，请升级 Node'
+
 async function probeDshVersionAsync(cli, { signal, deadlineMs }) {
   const res = await runAsyncDsh(cli, ['--version'], {
     signal,
     timeoutMs: remainingBudgetMs(deadlineMs, `${cli} --version`),
   })
   const line = firstLineOf(res.stdout)
+  const stderrLine = firstLineOf(res.stderr)
+  const silentEmptyExit = !res.error && res.status === 0 && !line && !stderrLine
   return {
     ok: !res.error && res.status === 0 && Boolean(line),
     version: line || null,
-    stderrLine: firstLineOf(res.stderr) || (res.error ? String(res.error.message) : null),
+    stderrLine: stderrLine || (res.error ? String(res.error.message) : null),
+    hint: silentEmptyExit ? SILENT_EMPTY_EXIT_HINT : null,
   }
 }
 
@@ -595,11 +601,12 @@ async function runCompatRuntime({ dshCli, signal, timeoutMs, env }) {
   const { ok, verdict, satisfiesRange } = ver.ok
     ? evaluateRuntimeVerdict(ver.version)
     : { ok: false, verdict: 'UNKNOWN', satisfiesRange: false }
+  const summaryDetail = ver.version ? ` (dsh ${ver.version})` : ver.hint ? ` — ${ver.hint}` : ''
   return toLosslessJson({
     ok,
     mode: 'runtime',
     verdict,
-    summary: `Compat (runtime): ${verdict}${ver.version ? ` (dsh ${ver.version})` : ''}`,
+    summary: `Compat (runtime): ${verdict}${summaryDetail}`,
     dshCli: cliInfo.cli,
     cliSource: cliInfo.source,
     version: ver.version,

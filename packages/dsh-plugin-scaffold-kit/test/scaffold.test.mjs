@@ -160,6 +160,12 @@ test('全部 3 套模板落盘后，各自自带的 node:test 插件专属单测
         encoding: 'utf8',
       })
       assert.equal(t.status, 0, `${tpl} 模板自带单测失败:\n${t.stdout}\n${t.stderr}`)
+      if (tpl === 'host-tool' || tpl === 'fullstack') {
+        const indexText = readFileSync(join(dir, 'index.js'), 'utf8')
+        assert.doesNotMatch(indexText, /\binputSchema\b/, `${tpl} 不得使用旧字段 inputSchema`)
+        assert.match(indexText, /\bparameters:\s*\{/, `${tpl} 必须使用官方 parameters 契约`)
+        assert.match(indexText, /\boutput:\s*\{/, `${tpl} 必须声明官方 output.{schema,render} 契约`)
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

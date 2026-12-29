@@ -608,6 +608,28 @@ else console.log('Usage: dsh --dump-config --dump-config-schema plugin')
       assert.equal(rtOld.ok, false)
       assert.equal(rtOld.verdict, 'UNSUPPORTED')
       assert.ok(matchesSchema(tool.output.schema, rtOld))
+
+      const v04Cli = writeFakeCli(
+        tmp,
+        'fake-dsh-040',
+        `const a = process.argv.slice(2)
+if (a.includes('--version')) console.log('0.4.0-rc.1')
+else console.log('Usage: dsh --dump-config --dump-config-schema plugin')
+`,
+      )
+      const rt04 = await tool.execute({ mode: 'runtime', dshCli: v04Cli })
+      assert.equal(rt04.ok, true)
+      assert.equal(rt04.verdict, 'OK')
+      assert.equal(rt04.version, '0.4.0-rc.1')
+      assert.ok(matchesSchema(tool.output.schema, rt04))
+
+      const silentCli = writeFakeCli(tmp, 'fake-dsh-silent', 'process.exit(0)\n')
+      const rtSilent = await tool.execute({ mode: 'runtime', dshCli: silentCli })
+      assert.equal(rtSilent.ok, false)
+      assert.equal(rtSilent.verdict, 'UNKNOWN')
+      assert.match(rtSilent.summary, /import\.meta\.main/)
+      assert.match(rtSilent.summary, /\^24\.22\.3 \|\| >=26\.13\.1/)
+      assert.ok(matchesSchema(tool.output.schema, rtSilent))
     })
   })
 })

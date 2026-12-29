@@ -626,11 +626,14 @@ export interface ProjectPlanWrite {
   readonly encoding?: 'buffer'
 }
 
+export type PrototypeDeliveryLayout = 'bundle' | 'root'
+
 export interface PublicProjectPlan {
   ok: boolean
   kind: 'create' | 'graduate' | 'init'
   target: string
   source: string | null
+  deliveryLayout?: PrototypeDeliveryLayout
   packageName: string
   bundleId: string
   profile: BootstrapProfile
@@ -673,6 +676,8 @@ export interface ProjectPlanApplyResult extends PublicProjectPlan {
 export interface PrototypeInfo {
   id: string
   dir?: string
+  packageDir?: string
+  deliveryLayout: PrototypeDeliveryLayout
   valid: boolean
   packageName: string | null
   version: string | null
@@ -683,6 +688,7 @@ export interface PrototypeInfo {
   hasClientEntry: boolean
   sourceComplete: boolean | 'unknown'
   buildReproducible: boolean | 'unknown'
+  hasOuterSource?: boolean
 }
 
 export interface PrototypeListingResult {
@@ -722,6 +728,10 @@ export function listCreatedPrototypes(options?: {
   workspaceDir?: string
   baseCwd?: string | null
 }): PrototypeListingResult
+export function resolvePrototypePackageDir(protoDir: string): {
+  packageDir: string
+  deliveryLayout: PrototypeDeliveryLayout
+}
 export function planGraduate(options?: GraduateProjectOptions): ExecutableProjectPlan
 export function applyGraduate(options?: GraduateProjectOptions): ProjectPlanApplyResult
 export function applyProjectPlan(

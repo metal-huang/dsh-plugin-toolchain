@@ -273,7 +273,10 @@ function buildProjectPlanForRegistry(reg, params) {
     )
     return {
       ...plan,
-      source: `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}`,
+      source:
+        plan.deliveryLayout === 'bundle'
+          ? `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}/bundle`
+          : `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}`,
       target: `${ws.label}/${folder}`,
       nextSteps: redactNextStepsFolder(plan.nextSteps, folder),
       recommendedCommand: `npx dsh-plugin-toolchain graduate ${plan.prototypeId} --name ${plan.packageName} --dir ./${folder} --profile ${profile}`,
@@ -493,7 +496,7 @@ export function createToolchainService({
         workspaceId: ws.workspaceId,
         workspaceLabel: ws.label,
         exists: listing.exists,
-        prototypes: listing.prototypes.map((p) => omitKeys(p, ['dir'])),
+        prototypes: listing.prototypes.map((p) => omitKeys(p, ['dir', 'packageDir'])),
       }
     },
 

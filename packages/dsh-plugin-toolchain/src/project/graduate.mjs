@@ -87,44 +87,85 @@ function evaluatePrototypeCompleteness({
   return { sourceComplete: 'unknown', buildReproducible: 'unknown' }
 }
 
+const CLIENT_SRC_REL_PATHS = [
+  ['src', 'client.js'],
+  ['src', 'client.jsx'],
+  ['src', 'client.tsx'],
+]
+
+const SOURCE_FILE_RE = /\.(?:[cm]?js|[jt]sx?|mjs)$/i
+
 function hasAnyExisting(dir, relPaths) {
   return relPaths.some((parts) => existsSync(join(dir, ...parts)))
 }
 
+function hasOuterWorkspaceSource(protoDir) {
+  if (hasAnyExisting(protoDir, CLIENT_SRC_REL_PATHS)) return true
+  const srcDir = join(protoDir, 'src')
+  if (!existsSync(srcDir) || isSymlinkOrReparse(srcDir)) return false
+  try {
+    return readdirSync(srcDir, { withFileTypes: true }).some(
+      (ent) => ent.isFile() && SOURCE_FILE_RE.test(ent.name),
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 解析创造模式原型的真实包根目录：
+ * - DSH 0.4.0+（PR #10659）将交付包放在 `<protoDir>/bundle/`，外层 `<protoDir>/` 为任务草稿区；
+ * - DSH 0.3.x 放在 `<protoDir>/` 根目录。
+ * 绝不穿越 symlink/reparse 指向外部目录。
+ */
+export function resolvePrototypePackageDir(protoDir) {
+  const bundleDir = join(protoDir, 'bundle')
+  const bundlePkg = join(bundleDir, 'package.json')
+  if (existsSync(bundlePkg) && !isSymlinkOrReparse(bundleDir) && !isSymlinkOrReparse(bundlePkg)) {
+    return { packageDir: bundleDir, deliveryLayout: 'bundle' }
+  }
+  return { packageDir: protoDir, deliveryLayout: 'root' }
+}
+
+function stringOrNull(value) {
+  return typeof value === 'string' ? value : null
+}
+
 function inspectPrototypeDir(protoDir, id) {
-  const pkg = readJsonOrNull(join(protoDir, 'package.json'))
-  const hasPatch = existsSync(join(protoDir, 'cordis.patch.yml'))
-  const hasIndex = hasAnyExisting(protoDir, [['index.js'], ['index.mjs']])
-  const hasClientBuilt = existsSync(join(protoDir, 'client.js'))
-  const hasClientSrc = hasAnyExisting(protoDir, [
-    ['src', 'client.js'],
-    ['src', 'client.jsx'],
-    ['src', 'client.tsx'],
-  ])
-  const hasBuildScript = Boolean(pkg?.scripts?.build) || existsSync(join(protoDir, 'build.mjs'))
+  const { packageDir, deliveryLayout } = resolvePrototypePackageDir(protoDir)
+  const pkg = readJsonOrNull(join(packageDir, 'package.json'))
+  const hasPatch = existsSync(join(packageDir, 'cordis.patch.yml'))
+  const hasIndex = hasAnyExisting(packageDir, [['index.js'], ['index.mjs']])
+  const hasClientBuilt = existsSync(join(packageDir, 'client.js'))
+  const hasClientSrc = hasAnyExisting(packageDir, CLIENT_SRC_REL_PATHS)
+  const hasBuildScript = Boolean(pkg?.scripts?.build || existsSync(join(packageDir, 'build.mjs')))
   const hasClientDeclared = Boolean(pkg?.dsh?.client)
-  const { sourceComplete, buildReproducible } = evaluatePrototypeCompleteness({
+  const completeness = evaluatePrototypeCompleteness({
     hasClientDeclared,
     hasIndex,
     hasClientBuilt,
     hasClientSrc,
     hasBuildScript,
   })
-  const packageName = typeof pkg?.name === 'string' ? pkg.name : null
+  const packageName = stringOrNull(pkg?.name)
+  const hasOuterSource =
+    deliveryLayout === 'bundle' && !hasClientSrc && hasOuterWorkspaceSource(protoDir)
 
   return {
     id,
     dir: protoDir,
+    packageDir,
+    deliveryLayout,
     valid: Boolean(pkg && hasPatch),
     packageName,
-    version: typeof pkg?.version === 'string' ? pkg.version : null,
-    description: typeof pkg?.description === 'string' ? pkg.description : null,
+    version: stringOrNull(pkg?.version),
+    description: stringOrNull(pkg?.description),
     isReservedLocalName: Boolean(packageName?.startsWith('@dsh-local/')),
     hasPatch,
     hasHostEntry: hasIndex,
     hasClientEntry: hasClientDeclared || hasClientBuilt,
-    sourceComplete,
-    buildReproducible,
+    ...completeness,
+    hasOuterSource,
   }
 }
 
@@ -348,6 +389,13 @@ function buildGraduateWarnings(oldPkg, protoInfo, unresolvedReferences) {
         'Prototype contains compiled client.js without editable src/client.js; existing client.js is preserved untouched.',
     })
   }
+  if (protoInfo.deliveryLayout === 'bundle' && protoInfo.hasOuterSource) {
+    warnings.push({
+      code: 'outer-workspace-source-not-copied',
+      detail:
+        'Prototype uses bundle/ delivery layout without bundle/src/client.* while outer prototype directory contains source files; only bundle/ was graduated to avoid copying draft artifacts. Copy editable source manually if needed.',
+    })
+  }
   if (unresolvedReferences.length > 0) {
     warnings.push({
       code: 'unresolved-identity-references',
@@ -475,9 +523,10 @@ function prepareGraduateContext({
   assertValidProfile(profile, BOOTSTRAP_PROFILES)
   const resolvedSource = resolvePrototypeSource({ prototypeId, sourceDir, workspaceDir, baseCwd })
   const protoInfo = inspectPrototypeDir(resolvedSource.dir, resolvedSource.id)
-  const oldPkg = readJsonOrNull(join(resolvedSource.dir, 'package.json'))
+  const packageDir = protoInfo.packageDir
+  const oldPkg = readJsonOrNull(join(packageDir, 'package.json'))
   if (!oldPkg) {
-    throw new Error(`Prototype at ${resolvedSource.dir} does not contain a valid package.json`)
+    throw new Error(`Prototype at ${packageDir} does not contain a valid package.json`)
   }
   const oldPkgName = typeof oldPkg.name === 'string' ? oldPkg.name : null
   const defaultNewName = normalizeBundleId(resolvedSource.id).toLowerCase()
@@ -488,12 +537,22 @@ function prepareGraduateContext({
     baseCwd,
     allowDefault: false,
   })
-  if (resolve(destRoot) === resolve(resolvedSource.dir)) {
+  const resolvedDest = resolve(destRoot)
+  if (resolvedDest === resolve(resolvedSource.dir) || resolvedDest === resolve(packageDir)) {
     throw new Error(
       'Graduation destination must be a new directory (never overwrite prototype in place)',
     )
   }
-  return { resolvedSource, protoInfo, oldPkg, oldPkgName, newPkgName, newBundleId, destRoot }
+  return {
+    resolvedSource,
+    packageDir,
+    protoInfo,
+    oldPkg,
+    oldPkgName,
+    newPkgName,
+    newBundleId,
+    destRoot,
+  }
 }
 
 function collectDestinationConflicts(destRoot, writes, force) {
@@ -546,25 +605,33 @@ export function planGraduate({
   force = false,
   baseCwd = null,
 } = {}) {
-  const { resolvedSource, protoInfo, oldPkg, oldPkgName, newPkgName, newBundleId, destRoot } =
-    prepareGraduateContext({
-      prototypeId,
-      sourceDir,
-      workspaceDir,
-      targetDir,
-      name,
-      profile,
-      baseCwd,
-    })
+  const {
+    resolvedSource,
+    packageDir,
+    protoInfo,
+    oldPkg,
+    oldPkgName,
+    newPkgName,
+    newBundleId,
+    destRoot,
+  } = prepareGraduateContext({
+    prototypeId,
+    sourceDir,
+    workspaceDir,
+    targetDir,
+    name,
+    profile,
+    baseCwd,
+  })
 
-  const sourceFiles = collectSourceFiles(resolvedSource.dir)
+  const sourceFiles = collectSourceFiles(packageDir)
   const existingRelSet = new Set(sourceFiles.map((f) => f.rel))
   const e2eConfigName = existingRelSet.has('dsh-e2e.config.mjs')
     ? 'dsh-e2e.config.mjs'
     : existingRelSet.has('e2e.config.mjs')
       ? 'e2e.config.mjs'
       : 'dsh-e2e.config.mjs'
-  const rawPatch = readFileTextSafe(join(resolvedSource.dir, 'cordis.patch.yml'))
+  const rawPatch = readFileTextSafe(join(packageDir, 'cordis.patch.yml'))
   const migratedPatch =
     rawPatch !== null ? migrateCordisPatch(rawPatch, oldPkgName, newPkgName, newBundleId) : null
   const rowIdMap = migratedPatch ? migratedPatch.rowIdMap : {}
@@ -605,7 +672,8 @@ export function planGraduate({
   return {
     ok: conflicts.length === 0,
     kind: 'graduate',
-    source: resolvedSource.dir,
+    source: packageDir,
+    deliveryLayout: protoInfo.deliveryLayout,
     prototypeId: resolvedSource.id,
     target: destRoot,
     oldPackageName: oldPkgName,

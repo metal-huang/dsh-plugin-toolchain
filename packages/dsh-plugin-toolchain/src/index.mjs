@@ -68,6 +68,7 @@ import {
   applyGraduate,
   listCreatedPrototypes,
   planGraduate,
+  resolvePrototypePackageDir,
 } from './project/graduate.mjs'
 import { applyProjectPlan, toPublicProjectPlan, validatePackageName } from './project/plan.mjs'
 import {
@@ -95,13 +96,58 @@ function attachOptionalService(ctx, serviceName, mount) {
   if (ctx[serviceName]) mount(ctx)
 }
 
+function collectEnvResourceDirs(envs, envId) {
+  if (typeof envs.get !== 'function') return []
+  try {
+    const resources = envs.get(envId)?.resources
+    if (!Array.isArray(resources)) return []
+    return resources
+      .filter((res) => res?.kind === 'dir' && typeof res.path === 'string')
+      .map((res) => res.path.trim())
+      .filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+function readEnvMainDirectory(envs, envId) {
+  if (typeof envs.mainDirectory !== 'function') return []
+  try {
+    const mainDir = envs.mainDirectory(envId)
+    return typeof mainDir === 'string' && mainDir.trim() ? [mainDir.trim()] : []
+  } catch {
+    return []
+  }
+}
+
+function collectWorkspaceDirsFromEnv(reg, ws) {
+  const envId = typeof ws?.defaultEnvironmentId === 'string' ? ws.defaultEnvironmentId.trim() : ''
+  const envs = reg?.environments
+  if (!envId || !envs) return []
+  const resourceDirs = collectEnvResourceDirs(envs, envId)
+  return resourceDirs.length > 0 ? resourceDirs : readEnvMainDirectory(envs, envId)
+}
+
 function readAuthorizedWorkspacePaths(scope) {
   const dirs = []
+  const seen = new Set()
+  const addDir = (p) => {
+    if (typeof p !== 'string') return
+    const trimmed = p.trim()
+    if (!trimmed || seen.has(trimmed)) return
+    seen.add(trimmed)
+    dirs.push(trimmed)
+  }
   try {
     const reg = typeof scope?.get === 'function' ? scope.get('workspaceRegistry') : null
     if (reg && typeof reg.list === 'function') {
       for (const ws of reg.list() || []) {
-        if (typeof ws?.path === 'string' && ws.path.trim()) dirs.push(ws.path.trim())
+        const envDirs = collectWorkspaceDirsFromEnv(reg, ws)
+        if (envDirs.length > 0) {
+          for (const d of envDirs) addDir(d)
+        } else {
+          addDir(ws?.path)
+        }
       }
     }
   } catch {}
@@ -205,6 +251,7 @@ export {
   listCreatedPrototypes,
   planGraduate,
   applyGraduate,
+  resolvePrototypePackageDir,
   applyProjectPlan,
   toPublicProjectPlan,
   validatePackageName,

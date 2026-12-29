@@ -34,6 +34,8 @@ function minimalWorkerEnv(extra = {}) {
     'HOME',
     'USERPROFILE',
     'NODE_ENV',
+    'DSH_CLI',
+    'DSH_E2E_CHANNEL',
   ]
   const out = {}
   for (const k of keep) {
@@ -203,6 +205,41 @@ function resolveHostEntryPath(targetDir, pkg) {
   return existsSync(abs) ? abs : null
 }
 
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+/** 校验官方 DSH tools.register 必填契约（parameters + output.{schema,render} + execute），不合规则直接抛 TypeError。 */
+function assertOfficialToolDefinition(def) {
+  if (!isPlainObject(def)) {
+    throw new TypeError('tools.register requires a tool definition object')
+  }
+  if (typeof def.name !== 'string' || !def.name.trim()) {
+    throw new TypeError('tools.register requires a non-empty string "name"')
+  }
+  if (typeof def.description !== 'string' || !def.description.trim()) {
+    throw new TypeError(`Tool "${def.name}" requires a non-empty string "description"`)
+  }
+  if (!isPlainObject(def.parameters)) {
+    const hint = isPlainObject(def.inputSchema)
+      ? ' (found legacy "inputSchema"; DSH expects "parameters")'
+      : ''
+    throw new TypeError(`Tool "${def.name}" requires an object "parameters" schema${hint}`)
+  }
+  if (typeof def.execute !== 'function') {
+    throw new TypeError(`Tool "${def.name}" requires an "execute" function`)
+  }
+  if (
+    !isPlainObject(def.output) ||
+    !isPlainObject(def.output.schema) ||
+    typeof def.output.render !== 'function'
+  ) {
+    throw new TypeError(
+      `Tool "${def.name}" requires "output: { schema: object, render: function }"`,
+    )
+  }
+}
+
 async function probeHostActivation(targetDir, pkg) {
   const entryPath = resolveHostEntryPath(targetDir, pkg)
   if (!entryPath) {
@@ -237,7 +274,8 @@ async function probeHostActivation(targetDir, pkg) {
     },
     tools: {
       register(def) {
-        if (def?.name) registeredTools.push(String(def.name))
+        assertOfficialToolDefinition(def)
+        registeredTools.push(def.name.trim())
         return () => {}
       },
     },

@@ -9,6 +9,16 @@
   },
   "type": "module",
   "description": "Benchmark a DSH plugin's per-turn impact: run an e2e config N times, report wall-clock latency stats (min/mean/p50/p95/max) and pass/fail, optionally compare against a baseline config.",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
+  },
+  "dshTestedOn": [
+    "0.2.2-rc.5",
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4",
+    "0.4.0-rc.1"
+  ],
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -46,13 +56,5 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5",
-    "node": ">=22.15.0"
-  },
-  "dshTestedOn": [
-    "0.2.2-rc.5",
-    "0.2.3-alpha.2"
-  ]
+  }
 }

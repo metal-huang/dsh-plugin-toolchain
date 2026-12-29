@@ -110,6 +110,7 @@ function seedPrototype(
   ws,
   id,
   {
+    subDir = null,
     withSrcClient = false,
     withLegacyE2e = false,
     extraPkg = {},
@@ -117,7 +118,8 @@ function seedPrototype(
     indexJs = 'export function apply() {}\n',
   } = {},
 ) {
-  const pDir = join(ws, CREATED_PLUGINS_DIR, id)
+  const protoRoot = join(ws, CREATED_PLUGINS_DIR, id)
+  const pDir = subDir ? join(protoRoot, subDir) : protoRoot
   mkdirSync(pDir, { recursive: true })
   const oldPkg = `@dsh-local/view-${id}`
   writeFileSync(
@@ -526,6 +528,61 @@ describe('Legacy E2E config preservation & recommendedCommand fidelity (P1-4 & P
       assert.match(createPlan.recommendedCommand, /--id custom-slot-id/)
       assert.match(createPlan.recommendedCommand, /--slot plugins\.detail\.section/)
       assert.match(createPlan.recommendedCommand, /--profile e2e/)
+    })
+  })
+
+  it('graduates DSH 0.4.0 .dsh-created-plugins/<id>/bundle/ delivery layout without copying outer drafts (P0-2)', async () => {
+    await withTempDir('tc-grad-bundle-', (ws) => {
+      const { oldPkg } = seedPrototype(ws, 'creator-v04', { subDir: 'bundle' })
+      const protoRoot = join(ws, CREATED_PLUGINS_DIR, 'creator-v04')
+      mkdirSync(join(protoRoot, 'src'), { recursive: true })
+      // Outer task workspace draft & source files (MUST NOT be copied into graduated repo)
+      writeFileSync(join(protoRoot, 'draft-notes.txt'), 'scratch prompt notes\n')
+      writeFileSync(join(protoRoot, 'src', 'client.tsx'), 'export const Draft = () => null\n')
+
+      const listing = listCreatedPrototypes({ workspaceDir: ws })
+      assert.equal(listing.prototypes.length, 1)
+      assert.equal(listing.prototypes[0].id, 'creator-v04')
+      assert.equal(listing.prototypes[0].valid, true)
+      assert.equal(listing.prototypes[0].deliveryLayout, 'bundle')
+      assert.equal(listing.prototypes[0].packageName, oldPkg)
+      assert.equal(listing.prototypes[0].hasOuterSource, true)
+
+      const dest = join(ws, 'dsh-creator-v04')
+      const plan = planGraduate({
+        prototypeId: 'creator-v04',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-creator-v04',
+        profile: 'minimal',
+      })
+      assert.equal(plan.ok, true)
+      assert.equal(plan.deliveryLayout, 'bundle')
+      assert.ok(
+        plan.warnings.some((w) => w.code === 'outer-workspace-source-not-copied'),
+        'must warn when bundle/ lacks src/client.* while outer workspace has source',
+      )
+      assert.equal(
+        plan.files.some((f) => f.path.includes('draft-notes.txt')),
+        false,
+        'outer draft files must not enter graduate plan',
+      )
+
+      const applied = applyGraduate({
+        prototypeId: 'creator-v04',
+        workspaceDir: ws,
+        targetDir: dest,
+        name: 'dsh-creator-v04',
+        profile: 'minimal',
+      })
+      assert.equal(applied.applied, true)
+      assert.equal(existsSync(join(dest, 'package.json')), true)
+      assert.equal(existsSync(join(dest, 'client.js')), true)
+      assert.equal(existsSync(join(dest, 'draft-notes.txt')), false)
+      assert.equal(existsSync(join(dest, 'src', 'client.tsx')), false)
+      const gradPkg = JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8'))
+      assert.equal(gradPkg.name, 'dsh-creator-v04')
+      assert.match(readFileSync(join(dest, 'client.js'), 'utf8'), /id:\s*'dsh-creator-v04'/)
     })
   })
 })

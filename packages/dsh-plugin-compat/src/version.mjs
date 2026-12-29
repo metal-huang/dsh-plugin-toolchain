@@ -20,14 +20,21 @@ export function runDsh(dshCli, args, { env, cwd } = {}) {
   return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error }
 }
 
+export const SILENT_EMPTY_EXIT_HINT =
+  'dsh CLI 退出码 0 但无输出——DSH 0.3+/0.4+ 依赖 import.meta.main（要求 Node ^24.22.3 || >=26.13.1），当前 Node 版本过低会静默退出，请升级 Node'
+
 /** 探测 DSH 版本（首行）。 */
 export function detectVersion(dshCli) {
   const r = runDsh(dshCli, ['--version'])
-  const first = (r.stdout || '').trim().split('\n')[0] || ''
+  const stdoutTrim = (r.stdout || '').trim()
+  const stderrTrim = (r.stderr || '').trim()
+  const first = stdoutTrim.split('\n')[0] || ''
+  const silentEmptyExit = !r.error && r.status === 0 && !stdoutTrim && !stderrTrim
   return {
     dshCli,
     version: first,
     ok: r.status === 0 && !!first,
-    firstStderrLine: (r.stderr || '').trim().split('\n')[0] || '',
+    firstStderrLine: stderrTrim.split('\n')[0] || (silentEmptyExit ? SILENT_EMPTY_EXIT_HINT : ''),
+    ...(silentEmptyExit ? { hint: SILENT_EMPTY_EXIT_HINT } : {}),
   }
 }

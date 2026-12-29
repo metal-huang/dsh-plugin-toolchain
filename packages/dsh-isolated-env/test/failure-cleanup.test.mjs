@@ -182,3 +182,28 @@ test(
     }
   },
 )
+
+test(
+  'dsh 退出码 0 但静默空输出（低版本 Node 缺 import.meta.main）时报错含可行动升级提示',
+  { timeout: 15000 },
+  async () => {
+    const base = mkdtempSync(join(tmpdir(), 'iso-silent-exit-'))
+    try {
+      writeFileSync(join(base, 'fake-dsh.mjs'), 'process.exit(0)\n')
+      const dshCli = writeFakeDshShim(base)
+      const plugin = join(base, 'plugin')
+      mkdirSync(plugin, { recursive: true })
+      writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@local/fake' }))
+      await assert.rejects(
+        () => startInstance({ plugin, dshCli, timeoutMs: 3000 }),
+        (error) => {
+          assert.match(error.message, /import\.meta\.main/)
+          assert.match(error.message, /\^24\.22\.3 \|\| >=26\.13\.1/)
+          return true
+        },
+      )
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  },
+)
