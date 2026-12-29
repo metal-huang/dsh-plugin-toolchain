@@ -373,6 +373,7 @@ async function cleanupIsolatedVerifyHome(isolatedMod, tempHome) {
     if (res && res.dryRun === true) {
       return {
         status: 'planned',
+        dryRun: true,
         home: tempHome,
         detail: 'Temporary DSH_HOME cleanup planned only (DSH_E2E_DRY_RUN=1); directory preserved',
       }
@@ -785,6 +786,7 @@ async function runE2eStage(targetDir, dshCli, deadlineMs, signal) {
     return buildE2eUnsupported(started, 'dsh-plugin-e2e is not installed in target workspace')
   }
   const e2eArgs = [e2eCli.binPath, 'run', '--config', cfgName]
+  if (dshCli) e2eArgs.push('--dsh', dshCli)
   const channel = String(process.env.DSH_E2E_CHANNEL || '').trim()
   if (channel) e2eArgs.push('--channel', channel)
   try {

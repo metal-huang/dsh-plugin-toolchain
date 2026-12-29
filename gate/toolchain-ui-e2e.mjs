@@ -276,7 +276,9 @@ async function runCli() {
   } finally {
     if (ok) {
       const cleanRes = await safeRemoveHome(dir, { reason: 'toolchain-ui-e2e' })
-      if (!cleanRes?.removed && cleanRes?.reason !== 'missing') {
+      if (cleanRes?.dryRun === true) {
+        console.log('toolchain UI e2e cleanup dry-run (kept):', dir)
+      } else if (!cleanRes?.removed && cleanRes?.reason !== 'missing') {
         console.error('toolchain UI e2e cleanup failed:', JSON.stringify(cleanRes))
         ok = false
       }

@@ -19,6 +19,7 @@ import {
   resolveEffectiveE2eConfigName,
   toPublicProjectPlan,
 } from '../src/index.mjs'
+import { formatShellArg } from '../src/project/plan.mjs'
 import { captureCli, withTempDir } from './_helpers.mjs'
 
 describe('Create Mode cooperation & SKILL.md trigger contract', () => {
@@ -484,8 +485,9 @@ describe('Legacy E2E config preservation & recommendedCommand fidelity (P1-4 & P
         name: 'dsh-legacy-grad',
         profile: 'e2e',
       })
+      assert.equal(gradPlan.recommendedArgv[gradPlan.recommendedArgv.indexOf('--source') + 1], pDir)
       assert.ok(
-        gradPlan.recommendedCommand.includes(`--source ${JSON.stringify(pDir)}`),
+        gradPlan.recommendedCommand.includes(`--source ${formatShellArg(pDir)}`),
         `expected --source in recommendedCommand: ${gradPlan.recommendedCommand}`,
       )
       assert.match(gradPlan.recommendedCommand, /--name dsh-legacy-grad/)
@@ -511,8 +513,12 @@ describe('Legacy E2E config preservation & recommendedCommand fidelity (P1-4 & P
         name: 'dsh-ws-grad',
         profile: 'minimal',
       })
+      assert.equal(
+        wsGradPlan.recommendedArgv[wsGradPlan.recommendedArgv.indexOf('--workspace') + 1],
+        ws,
+      )
       assert.ok(
-        wsGradPlan.recommendedCommand.includes(`--workspace ${JSON.stringify(ws)}`),
+        wsGradPlan.recommendedCommand.includes(`--workspace ${formatShellArg(ws)}`),
         `expected --workspace in recommendedCommand: ${wsGradPlan.recommendedCommand}`,
       )
 

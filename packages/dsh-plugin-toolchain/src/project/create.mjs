@@ -16,7 +16,9 @@ import {
   assertValidProfile,
   buildFileChange,
   checkDestPackageConflict,
+  checkHardlinkConflict,
   findSymlinkInTargetTree,
+  formatShellCommand,
   lstatOrNull,
   toPublicProjectPlan,
   validatePackageName,
@@ -76,8 +78,17 @@ function collectCreateFilesAndConflicts(targetDir, mergedFiles, force) {
         fatal: true,
       })
     }
+    const hardlinkConflict =
+      relPath !== 'package.json' ? checkHardlinkConflict(targetDir, relPath) : null
+    if (hardlinkConflict) conflicts.push(hardlinkConflict)
     const existing = lstatOrNull(join(targetDir, relPath))
-    if (existing !== null && !existing.isSymbolicLink() && !force && relPath !== 'package.json') {
+    if (
+      existing !== null &&
+      !existing.isSymbolicLink() &&
+      !hardlinkConflict &&
+      !force &&
+      relPath !== 'package.json'
+    ) {
       conflicts.push({ path: relPath, reason: 'File already exists at destination' })
     }
     const operation = existing !== null && force ? 'merge' : 'create'
@@ -86,6 +97,44 @@ function collectCreateFilesAndConflicts(targetDir, mergedFiles, force) {
   }
 
   return { conflicts, writes, files }
+}
+
+function buildCreateRecommendedArgv({ rendered, targetDir, id, profile, force }) {
+  return [
+    'npx',
+    'dsh-plugin-toolchain',
+    'create',
+    rendered.name,
+    '--dir',
+    targetDir,
+    '--template',
+    rendered.template,
+    ...(id ? ['--id', rendered.bundleId] : []),
+    ...(rendered.hasClient && rendered.slot && rendered.slot !== DEFAULT_SLOT
+      ? ['--slot', rendered.slot]
+      : []),
+    '--profile',
+    profile,
+    ...(force ? ['--force'] : []),
+  ]
+}
+
+function buildCreateWarnings(force) {
+  const warnings = [
+    {
+      code: 'private-by-default',
+      detail:
+        'Generated package.json sets "private": true; confirm license, author, and repository before publishing.',
+    },
+  ]
+  if (force) {
+    warnings.push({
+      code: 'force-overwrite-enabled',
+      detail:
+        '--force is enabled: existing regular files at destination may be overwritten; verify target directory before applying.',
+    })
+  }
+  return warnings
 }
 
 /**
@@ -125,17 +174,7 @@ export function planCreate({
     'npx dsh-plugin-toolchain verify --dir . --unit --load',
     ...(profile === 'e2e' ? ['pnpm exec dsh-plugin-e2e install-browser', 'pnpm run test:e2e'] : []),
   ]
-
-  const cmdParts = [
-    `npx dsh-plugin-toolchain create ${rendered.name}`,
-    `--dir ${JSON.stringify(targetDir)}`,
-    `--template ${rendered.template}`,
-    ...(id ? [`--id ${rendered.bundleId}`] : []),
-    ...(rendered.hasClient && rendered.slot && rendered.slot !== DEFAULT_SLOT
-      ? [`--slot ${rendered.slot}`]
-      : []),
-    `--profile ${profile}`,
-  ]
+  const recommendedArgv = buildCreateRecommendedArgv({ rendered, targetDir, id, profile, force })
 
   return {
     ok: conflicts.length === 0,
@@ -150,17 +189,12 @@ export function planCreate({
     profile,
     files,
     dependencies: pkgMerged.dependencies,
-    warnings: [
-      {
-        code: 'private-by-default',
-        detail:
-          'Generated package.json sets "private": true; confirm license, author, and repository before publishing.',
-      },
-    ],
+    warnings: buildCreateWarnings(force),
     conflicts,
     unresolvedReferences: [],
     nextSteps,
-    recommendedCommand: cmdParts.join(' '),
+    recommendedArgv,
+    recommendedCommand: formatShellCommand(recommendedArgv),
     _writes: writes,
   }
 }

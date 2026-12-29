@@ -2,10 +2,11 @@
 // - dsh_toolchain_project_plan: 发现创造模式原型、规划 create/init/graduate 变更摘要（零写盘）
 // - dsh_toolchain_verify_plan: 静态检查目标工程验证就绪度并返回推荐验证命令（零执行目标代码）
 
+import { join } from 'node:path'
 import { planTierBootstrap } from '../bootstrap.mjs'
 import { planCreate } from '../project/create.mjs'
 import { listCreatedPrototypes, planGraduate } from '../project/graduate.mjs'
-import { toPublicProjectPlan } from '../project/plan.mjs'
+import { formatShellCommand, toPublicProjectPlan } from '../project/plan.mjs'
 import { VERIFY_STAGES, planVerification } from '../verify/plan.mjs'
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
@@ -107,18 +108,42 @@ function runListPrototypesAction(args, baseCwd) {
     hasClientEntry: p.hasClientEntry,
   }))
   const hasExplicitDir = typeof args.dir === 'string' && args.dir.trim().length > 0
-  const wsFlag = hasExplicitDir ? ` --workspace ${JSON.stringify(listing.workspaceDir)}` : ''
-  const firstSlug = prototypes.length
-    ? prototypes[0].id.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'plugin'
-    : 'plugin'
+  const wsArgv = hasExplicitDir ? ['--workspace', listing.workspaceDir] : []
+  let recommendedArgv
+  if (prototypes.length) {
+    const firstId = prototypes[0].id
+    const firstSlug =
+      firstId.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'plugin'
+    recommendedArgv = firstId.startsWith('-')
+      ? [
+          'npx',
+          'dsh-plugin-toolchain',
+          'graduate',
+          '--source',
+          join(listing.prototypesRoot, firstId),
+          '--dir',
+          `./dsh-${firstSlug}`,
+          '--dry-run',
+        ]
+      : [
+          'npx',
+          'dsh-plugin-toolchain',
+          'graduate',
+          firstId,
+          ...wsArgv,
+          '--dir',
+          `./dsh-${firstSlug}`,
+          '--dry-run',
+        ]
+  } else {
+    recommendedArgv = ['npx', 'dsh-plugin-toolchain', 'graduate', '--list', ...wsArgv]
+  }
   return {
     ok: true,
     action: 'list_prototypes',
     target: listing.workspaceDir,
     summary: `Found ${prototypes.length} Create Mode prototype(s) in ${listing.prototypesRoot}`,
-    recommendedCommand: prototypes.length
-      ? `npx dsh-plugin-toolchain graduate ${JSON.stringify(prototypes[0].id)}${wsFlag} --dir ./dsh-${firstSlug} --dry-run`
-      : `npx dsh-plugin-toolchain graduate --list${wsFlag}`,
+    recommendedCommand: formatShellCommand(recommendedArgv),
     fileCount: 0,
     conflictCount: 0,
     warningCount: 0,
@@ -195,12 +220,21 @@ function runGraduatePlanAction(args, baseCwd) {
 
 function runInitPlanAction(args, baseCwd) {
   const raw = planTierBootstrap({ dir: args.dir, profile: args.profile || 'minimal', baseCwd })
+  const argv = [
+    'npx',
+    'dsh-plugin-toolchain',
+    'init',
+    '--dir',
+    raw.resolvedDir,
+    '--profile',
+    raw.profile,
+  ]
   return {
     ok: true,
     action: 'init',
     target: raw.resolvedDir,
     summary: `Init plan (${raw.profile}) for ${raw.resolvedDir}: +${Object.keys(raw.addedDevDependencies).length} devDep(s), +${raw.filesToCreate.length} file(s)`,
-    recommendedCommand: `npx dsh-plugin-toolchain init --dir ${JSON.stringify(raw.resolvedDir)} --profile ${raw.profile}`,
+    recommendedCommand: formatShellCommand(argv),
     fileCount: raw.filesToCreate.length + (raw.packageJsonChanged ? 1 : 0),
     conflictCount: 0,
     warningCount: 0,

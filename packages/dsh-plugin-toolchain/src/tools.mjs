@@ -183,33 +183,42 @@ export function isFullAbsolutePath(value, platform = process.platform) {
   return trimmed.startsWith('/')
 }
 
+function normalizeRawPathArg(rawValue, platform) {
+  if (typeof rawValue !== 'string' || rawValue.includes('\0') || rawValue.trim().length === 0) {
+    return null
+  }
+  // POSIX 允许合法尾空格目录名：绝对路径保留原始字节不 trim，避免静默切到无空格同名目录。
+  if (platform !== 'win32' && isFullAbsolutePath(rawValue, platform)) return rawValue
+  return rawValue.trim()
+}
+
 function validateBaseCwd(baseCwd, platform) {
   if (baseCwd === null || baseCwd === undefined) return null
-  const trimmed = optionalNonEmpty(baseCwd)
-  if (!trimmed || !isFullAbsolutePath(trimmed, platform)) {
+  const candidate = normalizeRawPathArg(baseCwd, platform)
+  if (!candidate || !isFullAbsolutePath(candidate, platform)) {
     throw new Error(
       `invalid arguments: session cwd must be a full absolute path (got ${JSON.stringify(baseCwd)})`,
     )
   }
-  return trimmed
+  return candidate
 }
 
-function resolveExplicitDir(trimmed, { field, normalizedBase, platform }) {
+function resolveExplicitDir(rawPath, { field, normalizedBase, platform }) {
   const pathMod = platform === 'win32' ? win32 : posix
-  if (platform === 'win32' && WIN32_DRIVE_REL_RE.test(trimmed)) {
+  if (platform === 'win32' && WIN32_DRIVE_REL_RE.test(rawPath)) {
     throw new Error(
-      `invalid arguments: "${field}" must not be a drive-relative path ("${trimmed}")`,
+      `invalid arguments: "${field}" must not be a drive-relative path ("${rawPath}")`,
     )
   }
-  if (isFullAbsolutePath(trimmed, platform)) return pathMod.normalize(trimmed)
-  if (platform === 'win32' && WIN32_ROOT_REL_RE.test(trimmed)) {
+  if (isFullAbsolutePath(rawPath, platform)) return pathMod.normalize(rawPath)
+  if (platform === 'win32' && WIN32_ROOT_REL_RE.test(rawPath)) {
     throw new Error(
-      `invalid arguments: "${field}" must include a drive letter or UNC host on Windows ("${trimmed}")`,
+      `invalid arguments: "${field}" must include a drive letter or UNC host on Windows ("${rawPath}")`,
     )
   }
-  if (normalizedBase) return pathMod.resolve(normalizedBase, trimmed)
+  if (normalizedBase) return pathMod.resolve(normalizedBase, rawPath)
   throw new Error(
-    `invalid arguments: "${field}" is a relative path ("${trimmed}") but no session cwd is available; pass a full absolute path`,
+    `invalid arguments: "${field}" is a relative path ("${rawPath}") but no session cwd is available; pass a full absolute path`,
   )
 }
 
@@ -219,9 +228,9 @@ export function resolveTargetDir(
 ) {
   const normalizedBase = validateBaseCwd(baseCwd, platform)
   if (rawValue !== undefined) {
-    const trimmed = optionalNonEmpty(rawValue)
-    if (!trimmed) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
-    return resolveExplicitDir(trimmed, { field, normalizedBase, platform })
+    const candidate = normalizeRawPathArg(rawValue, platform)
+    if (!candidate) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
+    return resolveExplicitDir(candidate, { field, normalizedBase, platform })
   }
   if (allowDefault && normalizedBase) {
     return (platform === 'win32' ? win32 : posix).normalize(normalizedBase)
@@ -331,6 +340,39 @@ async function probeDshVersionAsync(cli, { signal, deadlineMs }) {
   }
 }
 
+function classifyDumpProbeOutput(dumpRes) {
+  if (dumpRes.error) {
+    const detail = dumpRes.error.message || 'unknown'
+    return {
+      dumpStatus: 'unavailable',
+      dumpReason: `--dump-config unavailable: ${detail}`,
+      dumpWarnings: [`--dump-config unavailable: ${detail}`],
+    }
+  }
+  const stdoutTrim = String(dumpRes.stdout || '').trim()
+  const stderrTrim = String(dumpRes.stderr || '').trim()
+  if (dumpRes.status === 0 && !stdoutTrim && !stderrTrim) {
+    const detail = `--dump-config exited 0 with empty output. ${SILENT_EMPTY_EXIT_HINT}`
+    return { dumpStatus: 'failed', dumpReason: detail, dumpWarnings: [detail] }
+  }
+  const warnings = extractWarnings(dumpRes)
+  if (dumpRes.status !== 0) {
+    const detail =
+      firstLineOf(dumpRes.stderr) || firstLineOf(dumpRes.stdout) || `exit code ${dumpRes.status}`
+    const exitNote = `--dump-config exited with status ${dumpRes.status}: ${detail}`
+    return {
+      dumpStatus: 'failed',
+      dumpReason: exitNote,
+      dumpWarnings: warnings.length ? [exitNote, ...warnings] : [exitNote],
+    }
+  }
+  return {
+    dumpStatus: warnings.length ? 'warnings' : 'ok',
+    dumpReason: warnings.length ? `${warnings.length} warning(s) from --dump-config` : null,
+    dumpWarnings: warnings,
+  }
+}
+
 async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs }) {
   if (!cliInfo.found || !cliInfo.cli) {
     return {
@@ -349,30 +391,7 @@ async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs }) {
       timeoutMs: remainingBudgetMs(deadlineMs, `${cliInfo.cli} --dump-config`),
     },
   )
-  if (dumpRes.error) {
-    const detail = dumpRes.error.message || 'unknown'
-    return {
-      dumpStatus: 'unavailable',
-      dumpReason: `--dump-config unavailable: ${detail}`,
-      dumpWarnings: [`--dump-config unavailable: ${detail}`],
-    }
-  }
-  const warnings = extractWarnings(dumpRes)
-  if (dumpRes.status !== 0) {
-    const detail =
-      firstLineOf(dumpRes.stderr) || firstLineOf(dumpRes.stdout) || `exit code ${dumpRes.status}`
-    const exitNote = `--dump-config exited with status ${dumpRes.status}: ${detail}`
-    return {
-      dumpStatus: 'failed',
-      dumpReason: exitNote,
-      dumpWarnings: warnings.length ? [exitNote, ...warnings] : [exitNote],
-    }
-  }
-  return {
-    dumpStatus: warnings.length ? 'warnings' : 'ok',
-    dumpReason: warnings.length ? `${warnings.length} warning(s) from --dump-config` : null,
-    dumpWarnings: warnings,
-  }
+  return classifyDumpProbeOutput(dumpRes)
 }
 
 function mergeDiagnoseResult({

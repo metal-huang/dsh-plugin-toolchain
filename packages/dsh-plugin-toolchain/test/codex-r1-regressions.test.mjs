@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
+import { safeRemoveHome } from 'dsh-isolated-env'
 import {
   CONNECTION_ROUTES,
   CREATED_PLUGINS_DIR,
@@ -14,49 +14,30 @@ import {
   formatTiersSummary,
   listCreatedPrototypes,
   planGraduate,
-  registerConnectionRoutes,
   runDiagnose,
   runVerify,
 } from '../src/index.mjs'
 import {
+  formatShellArg,
   isCaseInsensitivePlatform,
   isSameOrSubpath,
   normalizePathForCompare,
 } from '../src/project/plan.mjs'
 import {
-  createStatefulVmClient,
   extractNodeText,
   findNodeByTestId,
   flushMicrotasks,
+  hashTree,
+  mountPluginsTab,
+  registerRouteMap,
+  seedFakeProfile,
+  tryFileSymlink,
   withTempDir,
   writeFakeCli,
   writeStubDshCli,
 } from './_helpers.mjs'
 
 const DIR_LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir'
-
-function hashTree(dir, base = '') {
-  const out = {}
-  for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  )) {
-    const rel = base ? `${base}/${ent.name}` : ent.name
-    const full = join(dir, ent.name)
-    if (ent.isDirectory()) Object.assign(out, hashTree(full, rel))
-    else if (ent.isFile()) out[rel] = createHash('sha256').update(readFileSync(full)).digest('hex')
-  }
-  return out
-}
-
-function tryFileSymlink(target, linkPath) {
-  try {
-    symlinkSync(target, linkPath, 'file')
-    return true
-  } catch (err) {
-    if (err && (err.code === 'EPERM' || err.code === 'EACCES')) return false
-    throw err
-  }
-}
 
 function makeDanglingDirLink(root, linkPath) {
   const victim = join(root, `dangling-target-${Date.now()}-${Math.random().toString(16).slice(2)}`)
@@ -89,24 +70,6 @@ function writeProto(pkgRoot, { pkgName, patchText, exportsMap, clientRel, client
         `window.__ModuleLoader__.load({ id: '${pkg.name}', factory() { return {} } })\n`,
     )
   }
-}
-
-function registerRouteMap(service) {
-  const routes = new Map()
-  const dispose = registerConnectionRoutes(
-    {
-      connection: {
-        fetch: {
-          register(def) {
-            routes.set(def.path, def)
-            return () => routes.delete(def.path)
-          },
-        },
-      },
-    },
-    service,
-  )
-  return { routes, dispose }
 }
 
 async function postRoute(routes, path, body) {
@@ -290,6 +253,8 @@ console.log('stub e2e ok')
         assert.equal(captured.env.DSH_E2E_NO_SWEEP, '1')
         assert.equal(captured.env.DSH_CLI, stubDsh)
         assert.equal(captured.env.DSH_E2E_CHANNEL, 'chrome')
+        const dshIdx = captured.argv.indexOf('--dsh')
+        assert.ok(dshIdx >= 0 && captured.argv[dshIdx + 1] === stubDsh)
         const chIdx = captured.argv.indexOf('--channel')
         assert.ok(chIdx >= 0 && captured.argv[chIdx + 1] === 'chrome')
       } finally {
@@ -297,7 +262,14 @@ console.log('stub e2e ok')
           if (v === undefined) delete process.env[k]
           else process.env[k] = v
         }
-        if (keptHome) rmSync(keptHome, { recursive: true, force: true })
+        if (keptHome) {
+          const cleanRes = await safeRemoveHome(keptHome, { reason: 'test-cleanup' })
+          const cleanOk =
+            cleanRes.removed === true ||
+            cleanRes.reason === 'missing' ||
+            (prevEnv.DSH_E2E_DRY_RUN === '1' && cleanRes.dryRun === true)
+          assert.equal(cleanOk, true, `safeRemoveHome failed: ${JSON.stringify(cleanRes)}`)
+        }
       }
     })
   })
@@ -481,8 +453,8 @@ describe('P1-3: JSON/flow cordis.patch.yml migration, exports["./client"] resolu
         name: 'dsh-flow-grad',
       })
       const migratedFlow = readFileSync(join(flowOut, 'cordis.patch.yml'), 'utf8')
-      assert.match(migratedFlow, /id:\s*"dsh-flow-grad:main"/)
-      assert.match(migratedFlow, /name:\s*"dsh-flow-grad"/)
+      assert.match(migratedFlow, /"id":\s*"dsh-flow-grad:main"/)
+      assert.match(migratedFlow, /"name":\s*"dsh-flow-grad"/)
 
       // 3. Unmigratable cordis.patch.yml referencing oldPkgName -> blocking conflict
       const badProto = join(base, 'unmig-p', 'bundle')
@@ -547,8 +519,8 @@ describe('P1-4: V2 spyCtx.tools.register bidirectional alignment with DSH 0.4.0-
           /presentationMeta|output/i,
         ],
         [
-          'invalid schema.type',
-          `export function apply(ctx) { ctx.tools?.register({ name: 'bad_type', description: 'x', parameters: { type: 'object', properties: { a: { type: 'bogus' } } }, output: { schema: { type: 'object', properties: {} }, render: () => [] }, async execute() { return {} } }) }\n`,
+          'invalid output.schema.type',
+          `export function apply(ctx) { ctx.tools?.register({ name: 'bad_type', description: 'x', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'object', properties: { a: { type: 'bogus' } } }, render: () => [] }, async execute() { return {} } }) }\n`,
           /Unsupported JSON schema/i,
         ],
         [
@@ -680,13 +652,10 @@ describe('P1-6: multi-workspace UI selector, workspace hint, outer-source warnin
 
       const service = createToolchainService({ allowedWorkspaces: [ws1, ws2] })
       const { routes, dispose } = registerRouteMap(service)
-      const vmClient = createStatefulVmClient(routes)
-      const tabProps = { t: (k) => k, install() {} }
+      const { vmClient, tabProps, tree: initTree } = await mountPluginsTab(routes)
 
       try {
-        let tree = vmClient.render('plugins.tab', tabProps)
-        await flushMicrotasks()
-        tree = vmClient.render('plugins.tab', tabProps)
+        let tree = initTree
 
         const wsSelect = findNodeByTestId(tree, 'toolchain-workspace-select')
         assert.ok(wsSelect, 'workspace selector must render')
@@ -752,13 +721,7 @@ describe('P2-2 & P2-4: empty dump-config/diagnose handling, --force warning, --w
       const silentDsh = writeFakeCli(root, 'dsh-silent', 'process.exit(0)\n')
 
       // 1. runDiagnose surfaces dshVersionHint (both profile and non-profile dirs)
-      const profDir = join(root, 'fake-profile')
-      mkdirSync(profDir, { recursive: true })
-      writeFileSync(
-        join(profDir, 'package.json'),
-        JSON.stringify({ name: 'test-prof', dsh: { profile: { bundles: [] } } }),
-      )
-      writeFileSync(join(profDir, 'cordis.patch.yml'), '[]\n')
+      const profDir = seedFakeProfile(join(root, 'fake-profile'))
       const diag = await runDiagnose({ profileDir: profDir, dshCli: silentDsh })
       assert.ok(diag.notes.some((n) => n.includes('import.meta.main')))
       assert.ok(diag.checks.some((c) => c.name === 'dsh-version' && c.status === 'warn'))
@@ -785,12 +748,13 @@ describe('P2-2 & P2-4: empty dump-config/diagnose handling, --force warning, --w
       })
       assert.ok(forcedPlan.warnings.some((w) => w.code === 'force-overwrite-enabled'))
       assert.match(forcedPlan.recommendedCommand, /--force$/)
-      assert.ok(forcedPlan.recommendedCommand.includes('"my proto"'))
+      assert.ok(forcedPlan.recommendedArgv.includes('my proto'))
+      assert.ok(forcedPlan.recommendedCommand.includes(formatShellArg('my proto')))
 
       const tools = createToolchainTools({})
       const planTool = tools.find((t) => t.name === 'dsh_toolchain_project_plan')
       const listRes = await planTool.execute({ action: 'list_prototypes', dir: ws })
-      assert.ok(listRes.recommendedCommand.includes(`--workspace ${JSON.stringify(ws)}`))
+      assert.ok(listRes.recommendedCommand.includes(`--workspace ${formatShellArg(ws)}`))
       assert.match(formatTiersSummary(), /7 read-only/)
     })
   })

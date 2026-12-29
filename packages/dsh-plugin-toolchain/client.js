@@ -306,6 +306,7 @@ window.__ModuleLoader__.load({
       const [selectedProto, setSelectedProto] = React.useState('')
 
       const abortRef = React.useRef(null)
+      const seqRef = React.useRef({ prototypes: 0, projectPlan: 0, inspectProject: 0 })
 
       React.useEffect(() => {
         const ac = new AbortController()
@@ -313,8 +314,11 @@ window.__ModuleLoader__.load({
         postJson(ROUTES.overview, {}, ac.signal)
           .then((data) => {
             setOverview(data)
-            if (data.workspaces?.length) setSelectedWs(data.workspaces[0].workspaceId)
-            if (data.projects?.length) setSelectedProj(data.projects[0].projectId)
+            const firstWs = data.workspaces?.length ? data.workspaces[0].workspaceId : ''
+            if (firstWs) setSelectedWs(firstWs)
+            const firstMatch =
+              (data.projects || []).find((p) => p.workspaceId === firstWs) || data.projects?.[0]
+            if (firstMatch) setSelectedProj(firstMatch.projectId)
           })
           .catch(() => {})
         return () => ac.abort()
@@ -338,16 +342,24 @@ window.__ModuleLoader__.load({
 
       const runInspectProject = () => {
         if (!selectedProj || devBusy) return
+        const seq = ++seqRef.current.inspectProject
         setDevBusy(true)
         setDevErr(null)
         postJson(ROUTES.inspectProject, { projectId: selectedProj }, abortRef.current?.signal)
-          .then((rep) => setProjReport(rep))
-          .catch((e) => setDevErr(e.message || String(e)))
-          .finally(() => setDevBusy(false))
+          .then((rep) => {
+            if (seq === seqRef.current.inspectProject) setProjReport(rep)
+          })
+          .catch((e) => {
+            if (seq === seqRef.current.inspectProject) setDevErr(e.message || String(e))
+          })
+          .finally(() => {
+            if (seq === seqRef.current.inspectProject) setDevBusy(false)
+          })
       }
 
       const runProjectPlan = (action) => {
         if (!selectedWs || devBusy) return
+        const seq = ++seqRef.current.projectPlan
         setDevBusy(true)
         setDevErr(null)
         const payload =
@@ -367,24 +379,36 @@ window.__ModuleLoader__.load({
                 profile: newProfile,
               }
         postJson(ROUTES.projectPlan, payload, abortRef.current?.signal)
-          .then((plan) => setPlanPreview(plan))
-          .catch((e) => setDevErr(e.message || String(e)))
-          .finally(() => setDevBusy(false))
+          .then((plan) => {
+            if (seq === seqRef.current.projectPlan) setPlanPreview(plan)
+          })
+          .catch((e) => {
+            if (seq === seqRef.current.projectPlan) setDevErr(e.message || String(e))
+          })
+          .finally(() => {
+            if (seq === seqRef.current.projectPlan) setDevBusy(false)
+          })
       }
 
       const loadPrototypes = (wsIdOverride) => {
         const targetWs = wsIdOverride !== undefined ? wsIdOverride : selectedWs
         if (!targetWs) return
+        const seq = ++seqRef.current.prototypes
         setDevBusy(true)
         setDevErr(null)
         postJson(ROUTES.prototypes, { workspaceId: targetWs }, abortRef.current?.signal)
           .then((res) => {
+            if (seq !== seqRef.current.prototypes) return
             const list = res.prototypes || []
             setPrototypes(list)
             setSelectedProto(list.length ? list[0].id : '')
           })
-          .catch((e) => setDevErr(e.message || String(e)))
-          .finally(() => setDevBusy(false))
+          .catch((e) => {
+            if (seq === seqRef.current.prototypes) setDevErr(e.message || String(e))
+          })
+          .finally(() => {
+            if (seq === seqRef.current.prototypes) setDevBusy(false)
+          })
       }
 
       const workspaces = overview?.workspaces || []
@@ -393,15 +417,23 @@ window.__ModuleLoader__.load({
       const wsLabelById = Object.fromEntries(workspaces.map((w) => [w.workspaceId, w.label]))
       const activeWsLabel = wsLabelById[selectedWs] || ''
 
-      const handleWorkspaceChange = (nextWsId) => {
+      const selectWorkspace = (nextWsId, { nextProjectId } = {}) => {
+        seqRef.current.prototypes += 1
+        seqRef.current.projectPlan += 1
+        seqRef.current.inspectProject += 1
         setSelectedWs(nextWsId)
         setPrototypes([])
         setSelectedProto('')
         setPlanPreview(null)
         setDevErr(null)
-        const matchingProj = projects.find((p) => p.workspaceId === nextWsId)
-        if (matchingProj) setSelectedProj(matchingProj.projectId)
-        if (devMode === 'graduate') loadPrototypes(nextWsId)
+        setDevBusy(false)
+        const resolvedProj =
+          nextProjectId !== undefined
+            ? nextProjectId
+            : projects.find((p) => p.workspaceId === nextWsId)?.projectId || ''
+        setSelectedProj(resolvedProj)
+        if (!resolvedProj || resolvedProj !== selectedProj) setProjReport(null)
+        if (devMode === 'graduate' && nextWsId) loadPrototypes(nextWsId)
       }
 
       const renderPlanPreviewDetails = (plan) => {
@@ -589,7 +621,7 @@ window.__ModuleLoader__.load({
                     'data-testid': 'toolchain-workspace-select',
                     value: selectedWs,
                     style: styles.input,
-                    onChange: (e) => handleWorkspaceChange(e.target.value),
+                    onChange: (e) => selectWorkspace(e.target.value),
                   },
                   workspaces.map((w) =>
                     h(
@@ -626,14 +658,17 @@ window.__ModuleLoader__.load({
                     h(
                       'select',
                       {
+                        'data-testid': 'toolchain-project-select',
                         value: selectedProj,
                         style: styles.input,
                         onChange: (e) => {
                           const nextProj = e.target.value
-                          setSelectedProj(nextProj)
                           const hit = projects.find((p) => p.projectId === nextProj)
                           if (hit && hit.workspaceId && hit.workspaceId !== selectedWs) {
-                            setSelectedWs(hit.workspaceId)
+                            selectWorkspace(hit.workspaceId, { nextProjectId: nextProj })
+                          } else {
+                            setSelectedProj(nextProj)
+                            setProjReport(null)
                           }
                         },
                       },

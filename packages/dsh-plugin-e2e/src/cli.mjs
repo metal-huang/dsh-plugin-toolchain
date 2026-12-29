@@ -38,7 +38,7 @@ import {
 } from './lifecycle.mjs'
 
 const USAGE = `用法: dsh-plugin-e2e <命令> [选项]
-  run --config <e2e.config.mjs> [--channel chromium|chrome|msedge] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
+  run --config <e2e.config.mjs> [--dsh <path>] [--channel chromium|chrome|msedge] [--plugin <dir>] [--spec <file>] [--json] [--keep-home] [--keep-on-failure] [--max-parallel N] [--no-sweep]
   install-browser                 安装 Playwright chromium
   print-skill                     打印插件作者用 skill
   install-skill --dir <目标目录>   把 skill 安装到项目
@@ -65,6 +65,12 @@ function parseArgs(argv) {
     } else out._.push(a)
   }
   return out
+}
+
+/** 解析 --dsh CLI 优先级：显式命令行 `--dsh <path>` 高于 `config.dshCli`。 */
+function applyCliOverrides(args, config) {
+  const dshCli = typeof args.dsh === 'string' && args.dsh.trim() ? args.dsh.trim() : config.dshCli
+  return dshCli ? { ...config, dshCli } : config
 }
 
 /** 解析并发上限：未给 -> undefined(用默认)；给了数字(含 0=不限) -> 原样；非法 -> 报错。 */
@@ -185,7 +191,7 @@ async function main() {
   if (!existsSync(configPath)) throw new Error('config 不存在: ' + configPath + '\n' + USAGE)
   const configDir = dirname(configPath)
   const mod = await import(pathToFileURL(configPath).href)
-  const config = mod.default || mod
+  const config = applyCliOverrides(args, mod.default || mod)
 
   const plugin = resolve(configDir, args.plugin || config.plugin || '.')
   const specPath = resolve(configDir, args.spec || config.spec || 'e2e/spec.mjs')

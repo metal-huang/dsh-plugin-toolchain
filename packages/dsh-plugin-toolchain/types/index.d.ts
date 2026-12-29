@@ -615,6 +615,7 @@ export interface ProjectPlanWarning {
 export interface ProjectPlanConflict {
   path: string
   reason: string
+  fatal?: boolean
 }
 
 export interface UnresolvedIdentityReference {
@@ -622,6 +623,12 @@ export interface UnresolvedIdentityReference {
   line: number
   token: string
   snippet: string
+}
+
+export interface UiUnresolvedIdentityReference {
+  file: string
+  line: number
+  token: string
 }
 
 export type PublicTierBootstrapPlan = Omit<TierBootstrapResult, 'resolvedDir' | 'packageJsonPath'>
@@ -650,6 +657,7 @@ export interface PublicProjectPlan {
   conflicts: ProjectPlanConflict[]
   unresolvedReferences: UnresolvedIdentityReference[]
   nextSteps: string[]
+  recommendedArgv?: string[]
   recommendedCommand: string
   template?: string
   slot?: string | null
@@ -686,7 +694,7 @@ export interface PrototypeInfo {
   packageDir?: string
   deliveryLayout: PrototypeDeliveryLayout
   valid: boolean
-  invalidReason?: string
+  invalidReason?: string | null
   packageName: string | null
   version: string | null
   description: string | null
@@ -861,6 +869,21 @@ export interface VerifyUnitStageResult {
   truncated: boolean
 }
 
+export type VerifyCleanupStatus = 'passed' | 'planned' | 'skipped' | 'failed'
+
+export interface VerifyCleanupResult {
+  status: VerifyCleanupStatus
+  detail: string
+  home?: string
+  dryRun?: boolean
+}
+
+export interface VerifyToolWarning {
+  code: string
+  tool: string
+  detail: string
+}
+
 export interface VerifyLoadStageResult {
   stage: 'load'
   level: 'V2'
@@ -879,6 +902,7 @@ export interface VerifyLoadStageResult {
       registeredTools?: string[]
       registeredSkillProviders?: string[]
       registeredRoutes?: string[]
+      warnings?: VerifyToolWarning[]
       profileCheck?: {
         status: VerifyStatus
         diagnoseIssueCount?: number
@@ -892,7 +916,7 @@ export interface VerifyLoadStageResult {
     }
     behavior: { status: VerifyStatus; detail: string }
   }
-  cleanup: { status: VerifyStatus; detail: string }
+  cleanup: VerifyCleanupResult
 }
 
 export interface VerifyE2eStageResult {
@@ -1059,6 +1083,52 @@ export interface ToolchainServiceOptions {
   registry?: string | null
 }
 
+export interface UiProjectPlanResponse {
+  ok: boolean
+  kind: 'create' | 'graduate'
+  workspaceId: string
+  workspaceLabel: string
+  source: string | null
+  deliveryLayout?: PrototypeDeliveryLayout
+  target: string
+  prototypeId?: string
+  oldPackageName?: string | null
+  packageName: string
+  bundleId: string
+  template?: string
+  profile: BootstrapProfile
+  files: Array<{
+    path: string
+    operation: 'create' | 'merge' | 'preserve'
+    bytes: number
+  }>
+  dependencies: ProjectDependencyChange[]
+  warnings: ProjectPlanWarning[]
+  conflicts: ProjectPlanConflict[]
+  unresolvedReferences: UiUnresolvedIdentityReference[]
+  nextSteps: string[]
+  recommendedArgv: string[]
+  recommendedCommand: string
+}
+
+export interface UiInitPlanResponse {
+  ok: true
+  kind: 'init'
+  projectId: string
+  target: string
+  profile: BootstrapProfile
+  files: Array<{
+    path: string
+    operation: 'create' | 'merge' | 'preserve'
+    bytes: number
+  }>
+  dependencies: ProjectDependencyChange[]
+  warnings: ProjectPlanWarning[]
+  conflicts: ProjectPlanConflict[]
+  recommendedArgv: string[]
+  recommendedCommand: string
+}
+
 export interface ToolchainService {
   getOverview(): ServiceOverview
   getCachedAudit(packageName: string): ServiceAuditEnvelope | null
@@ -1078,7 +1148,7 @@ export interface ToolchainService {
     workspaceId: string
     workspaceLabel: string
     exists: boolean
-    prototypes: Array<Omit<PrototypeInfo, 'dir'>>
+    prototypes: Array<Omit<PrototypeInfo, 'dir' | 'packageDir'>>
   }
   planProject(params?: {
     action: 'create' | 'graduate' | 'init'
@@ -1089,9 +1159,7 @@ export interface ToolchainService {
     prototypeId?: string
     targetName?: string
     profile?: BootstrapProfile
-  }):
-    | PublicProjectPlan
-    | (PublicTierBootstrapPlan & { ok: true; kind: 'init'; projectId: string; target: string })
+  }): UiProjectPlanResponse | UiInitPlanResponse
   planVerification(options?: {
     projectId: string
     stages?: VerifyStage[]

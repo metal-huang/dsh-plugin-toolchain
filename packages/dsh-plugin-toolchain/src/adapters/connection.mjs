@@ -14,15 +14,36 @@ export const CONNECTION_ROUTES = Object.freeze({
 
 const MAX_CONCURRENT_STATIC_OPS = 4
 
-const WIN_ABS_PATH_RE = /[A-Za-z]:[\\/][^\s"'`)\],;]+/g
-const UNC_PATH_RE = /\\\\[^\s"'`)\],;]+/g
-const POSIX_ABS_PATH_RE = /(^|[\s"'(\[:=])\/(?:[^\s"'`)\],;]+\/)+[^\s"'`)\],;]*/g
+const WIN_ABS_PATH_RE = /[A-Za-z]:[\\/][^"'`\r\n;()[\]{}:]+/g
+const UNC_PATH_RE = /\\\\[^"'`\r\n;()[\]{}:]+/g
+const POSIX_ABS_PATH_RE =
+  /(^|[\s"'(\[:=])\/(?:[^\s/\r\n"'`;()[\]{}:][^/\r\n"'`;()[\]{}:]*\/)+[^/\r\n"'`;()[\]{}:]*/g
 
-export function redactHostPaths(message) {
-  return String(message ?? '')
-    .replace(WIN_ABS_PATH_RE, '<redacted-path>')
-    .replace(UNC_PATH_RE, '<redacted-path>')
-    .replace(POSIX_ABS_PATH_RE, '$1<redacted-path>')
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function preserveTrailingSpaceReplace(match, prefix = '') {
+  const body = prefix ? match.slice(prefix.length) : match
+  const trailing = /\s+$/.exec(body)?.[0] || ''
+  return `${prefix}<redacted-path>${trailing}`
+}
+
+export function redactHostPaths(message, extraRoots = []) {
+  let out = String(message ?? '')
+  const roots = [
+    ...new Set((extraRoots || []).filter((r) => typeof r === 'string' && r.length > 0)),
+  ].sort((a, b) => b.length - a.length)
+  for (const root of roots) {
+    const variants = new Set([root, root.replace(/\\/g, '/'), root.replace(/\//g, '\\')])
+    for (const v of variants) {
+      out = out.replace(new RegExp(escapeRegExp(v), 'gi'), '<redacted-path>')
+    }
+  }
+  return out
+    .replace(WIN_ABS_PATH_RE, (m) => preserveTrailingSpaceReplace(m))
+    .replace(UNC_PATH_RE, (m) => preserveTrailingSpaceReplace(m))
+    .replace(POSIX_ABS_PATH_RE, (m, prefix) => preserveTrailingSpaceReplace(m, prefix))
 }
 
 function jsonResponse(payload, status = 200) {
@@ -102,8 +123,12 @@ export function registerConnectionRoutes(ctx, service) {
       return jsonResponse(data, 200)
     } catch (err) {
       const status = err?.name === 'AbortError' ? 499 : 400
+      const roots =
+        typeof service?.getKnownWorkspaceRoots === 'function'
+          ? service.getKnownWorkspaceRoots()
+          : []
       return jsonResponse(
-        { ok: false, error: redactHostPaths(err?.message || String(err)) },
+        { ok: false, error: redactHostPaths(err?.message || String(err), roots) },
         status,
       )
     } finally {

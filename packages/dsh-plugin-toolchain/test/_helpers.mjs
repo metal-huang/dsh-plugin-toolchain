@@ -1,9 +1,20 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { gzipSync } from 'node:zlib'
+import { registerConnectionRoutes } from '../src/adapters/connection.mjs'
 import { runCli } from '../src/cli.mjs'
 
 const TOOLCHAIN_PKG_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -262,4 +273,64 @@ export function createStatefulVmClient(routes) {
 
 export async function flushMicrotasks() {
   for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 10))
+}
+
+export function hashTree(dir, base = '') {
+  const out = {}
+  for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )) {
+    const rel = base ? `${base}/${ent.name}` : ent.name
+    const full = join(dir, ent.name)
+    if (ent.isDirectory()) Object.assign(out, hashTree(full, rel))
+    else if (ent.isFile()) out[rel] = createHash('sha256').update(readFileSync(full)).digest('hex')
+  }
+  return out
+}
+
+export function tryFileSymlink(target, linkPath) {
+  try {
+    symlinkSync(target, linkPath, 'file')
+    return true
+  } catch (err) {
+    if (err && (err.code === 'EPERM' || err.code === 'EACCES')) return false
+    throw err
+  }
+}
+
+export function registerRouteMap(service) {
+  const routes = new Map()
+  const dispose = registerConnectionRoutes(
+    {
+      connection: {
+        fetch: {
+          register(def) {
+            routes.set(def.path, def)
+            return () => routes.delete(def.path)
+          },
+        },
+      },
+    },
+    service,
+  )
+  return { routes, dispose }
+}
+
+export function seedFakeProfile(profDir) {
+  mkdirSync(profDir, { recursive: true })
+  writeFileSync(
+    join(profDir, 'package.json'),
+    JSON.stringify({ name: 'test-prof', dsh: { profile: { bundles: [] } } }),
+  )
+  writeFileSync(join(profDir, 'cordis.patch.yml'), '[]\n')
+  return profDir
+}
+
+export async function mountPluginsTab(routes) {
+  const vmClient = createStatefulVmClient(routes)
+  const tabProps = { t: (k) => k, install() {} }
+  let tree = vmClient.render('plugins.tab', tabProps)
+  await flushMicrotasks()
+  tree = vmClient.render('plugins.tab', tabProps)
+  return { vmClient, tabProps, tree }
 }

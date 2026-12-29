@@ -6,13 +6,14 @@
 // 3. 近期报告采用有界内存环形缓存（上限 20 条），不落盘、不泄露绝对路径。
 
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { resolveExistingDshCli, runAsyncDsh } from '../async-proc.mjs'
 import { planTierBootstrap } from '../bootstrap.mjs'
 import { planCreate } from '../project/create.mjs'
 import { CREATED_PLUGINS_DIR, listCreatedPrototypes, planGraduate } from '../project/graduate.mjs'
 import {
+  formatShellCommand,
   isSameOrSubpath,
   isSymlinkOrReparse,
   lstatOrNull,
@@ -42,9 +43,13 @@ function makeOpaqueId(prefix, absPath) {
   return `${prefix}_${hash}`
 }
 
-function readPkgBasic(dir) {
+function readPkgBasic(dir, realWs = null) {
   try {
-    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    const pjPath = join(dir, 'package.json')
+    const st = lstatOrNull(pjPath)
+    if (!st || st.isSymbolicLink() || !st.isFile()) return null
+    if (realWs && !isSameOrSubpath(realWs, realpathSync(pjPath))) return null
+    const pkg = JSON.parse(readFileSync(pjPath, 'utf8'))
     if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null
     return {
       name: typeof pkg.name === 'string' ? pkg.name : basename(dir),
@@ -136,11 +141,8 @@ function normalizeAuditEnvelope(report, { source }) {
 }
 
 function isPhysicalDirectory(dirPath) {
-  try {
-    return statSync(dirPath).isDirectory()
-  } catch {
-    return false
-  }
+  const st = lstatOrNull(dirPath)
+  return Boolean(st && !st.isSymbolicLink() && st.isDirectory())
 }
 
 function isContainedRealSubdir(realWs, candidateDir) {
@@ -166,7 +168,7 @@ function discoverProjectsUnderWorkspace(wsDir) {
     const abs = resolve(dir)
     const key = normalizePathForCompare(abs)
     if (seen.has(key)) return
-    const info = readPkgBasic(abs)
+    const info = readPkgBasic(abs, realWs)
     if (!info) return
     seen.add(key)
     projects.push({
@@ -305,7 +307,21 @@ function resolveDirectSubfolder(wsAbsDir, { targetName, fallbackName, fallbackDe
   return { folder, dest }
 }
 
-function toUiProjectPlanResponse(plan, { ws, folder, source, recommendedCommand }) {
+const LOCAL_DEP_SPEC_RE = /^(?:file|link|portal):/i
+
+function sanitizeDependencyVersion(version) {
+  const raw = String(version ?? '')
+  if (
+    LOCAL_DEP_SPEC_RE.test(raw) ||
+    isFullAbsolutePath(raw, 'win32') ||
+    isFullAbsolutePath(raw, 'linux')
+  ) {
+    return '<local-path>'
+  }
+  return raw
+}
+
+function toUiProjectPlanResponse(plan, { ws, folder, source, recommendedArgv }) {
   return {
     ok: Boolean(plan.ok),
     kind: plan.kind,
@@ -325,16 +341,26 @@ function toUiProjectPlanResponse(plan, { ws, folder, source, recommendedCommand 
       operation: f.operation,
       bytes: f.bytes,
     })),
-    dependencies: plan.dependencies || [],
+    dependencies: (plan.dependencies || []).map((d) => ({
+      name: d.name,
+      version: sanitizeDependencyVersion(d.version),
+      section: d.section,
+      operation: d.operation,
+    })),
     warnings: (plan.warnings || []).map((w) => ({ code: w.code, detail: w.detail })),
-    conflicts: (plan.conflicts || []).map((c) => ({ path: c.path, reason: c.reason })),
+    conflicts: (plan.conflicts || []).map((c) => ({
+      path: c.path,
+      reason: c.reason,
+      ...(c.fatal ? { fatal: true } : {}),
+    })),
     unresolvedReferences: (plan.unresolvedReferences || []).map((u) => ({
       file: u.file,
       line: u.line,
       token: u.token,
     })),
     nextSteps: redactNextStepsFolder(plan.nextSteps, folder),
-    recommendedCommand,
+    recommendedArgv,
+    recommendedCommand: formatShellCommand(recommendedArgv),
   }
 }
 
@@ -344,6 +370,49 @@ function resolveWorkspaceTarget(reg, workspaceId, { targetName, fallbackName, fa
   return {
     ws,
     ...resolveDirectSubfolder(ws._absDir, { targetName, fallbackName, fallbackDefault }),
+  }
+}
+
+function buildUiInitPlanResponse(proj, raw, profile) {
+  const files = [
+    ...(raw.packageJsonChanged ? [{ path: 'package.json', operation: 'merge', bytes: 0 }] : []),
+    ...(raw.filesToCreate || []).map((f) => ({ path: f.path, operation: 'create', bytes: 0 })),
+  ]
+  const dependencies = [
+    ...Object.entries(raw.addedDevDependencies || {}).map(([depName, ver]) => ({
+      name: depName,
+      version: sanitizeDependencyVersion(ver),
+      section: 'devDependencies',
+      operation: 'add',
+    })),
+    ...Object.entries(raw.skippedDevDependencies || {}).map(([depName, ver]) => ({
+      name: depName,
+      version: sanitizeDependencyVersion(ver),
+      section: 'devDependencies',
+      operation: 'preserve',
+    })),
+  ]
+  const recommendedArgv = [
+    'npx',
+    'dsh-plugin-toolchain',
+    'init',
+    '--dir',
+    proj.label,
+    '--profile',
+    profile,
+  ]
+  return {
+    ok: true,
+    kind: 'init',
+    projectId: proj.projectId,
+    target: proj.label,
+    profile: raw.profile,
+    files,
+    dependencies,
+    warnings: [],
+    conflicts: [],
+    recommendedArgv,
+    recommendedCommand: formatShellCommand(recommendedArgv),
   }
 }
 
@@ -364,12 +433,19 @@ function buildProjectPlanForRegistry(reg, params) {
         profile,
       }),
     )
-    return toUiProjectPlanResponse(plan, {
-      ws,
-      folder,
-      source: null,
-      recommendedCommand: `npx dsh-plugin-toolchain create ${plan.packageName} --dir ./${folder} --template ${plan.template} --profile ${profile}`,
-    })
+    const recommendedArgv = [
+      'npx',
+      'dsh-plugin-toolchain',
+      'create',
+      plan.packageName,
+      '--dir',
+      `./${folder}`,
+      '--template',
+      plan.template,
+      '--profile',
+      profile,
+    ]
+    return toUiProjectPlanResponse(plan, { ws, folder, source: null, recommendedArgv })
   }
   if (action === 'graduate') {
     const { ws, folder, dest } = resolveWorkspaceTarget(reg, workspaceId, {
@@ -390,24 +466,39 @@ function buildProjectPlanForRegistry(reg, params) {
       plan.deliveryLayout === 'bundle'
         ? `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}/bundle`
         : `${ws.label}/${CREATED_PLUGINS_DIR}/${prototypeId}`
-    return toUiProjectPlanResponse(plan, {
-      ws,
-      folder,
-      source,
-      recommendedCommand: `npx dsh-plugin-toolchain graduate ${JSON.stringify(plan.prototypeId)} --name ${plan.packageName} --dir ./${folder} --profile ${profile}`,
-    })
+    const recommendedArgv = String(plan.prototypeId || '').startsWith('-')
+      ? [
+          'npx',
+          'dsh-plugin-toolchain',
+          'graduate',
+          '--source',
+          `./${CREATED_PLUGINS_DIR}/${plan.prototypeId}`,
+          '--name',
+          plan.packageName,
+          '--dir',
+          `./${folder}`,
+          '--profile',
+          profile,
+        ]
+      : [
+          'npx',
+          'dsh-plugin-toolchain',
+          'graduate',
+          plan.prototypeId,
+          '--name',
+          plan.packageName,
+          '--dir',
+          `./${folder}`,
+          '--profile',
+          profile,
+        ]
+    return toUiProjectPlanResponse(plan, { ws, folder, source, recommendedArgv })
   }
   if (action === 'init') {
     const proj = reg.projById.get(projectId)
     if (!proj) throw new Error(`Unknown or unauthorized projectId: ${JSON.stringify(projectId)}`)
     const raw = planTierBootstrap({ dir: proj._absDir, profile })
-    const pub = omitKeys(raw, [
-      '_pendingFiles',
-      '_nextPackageJson',
-      'resolvedDir',
-      'packageJsonPath',
-    ])
-    return { ok: true, kind: 'init', projectId: proj.projectId, target: proj.label, ...pub }
+    return buildUiInitPlanResponse(proj, raw, profile)
   }
   throw new Error(`Unsupported project plan action: ${JSON.stringify(action)}`)
 }
@@ -541,6 +632,11 @@ export function createToolchainService({
   }
 
   return {
+    getKnownWorkspaceRoots() {
+      const reg = buildRegistry()
+      return [...reg.wsById.values()].map((ws) => ws._absDir)
+    },
+
     getOverview() {
       const reg = buildRegistry()
       return {

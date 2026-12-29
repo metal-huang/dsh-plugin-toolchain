@@ -1,5 +1,5 @@
 // 统一工程变更计划（ProjectPlan）与受控落盘器：create / init / graduate 三条路径共享。
-// 约束：纯静态规划零副作用；落盘时严格逐级 lstat 防符号链接/悬空链接与路径逃逸、
+// 约束：纯静态规划零副作用；落盘时严格逐级 lstat 防符号链接/悬空链接/硬链接与路径逃逸、
 // 拒绝静默覆盖已有文件、绝不修改原原型与真实 profile。
 
 import { createHash } from 'node:crypto'
@@ -14,6 +14,8 @@ import {
 import { dirname, isAbsolute, join, normalize, posix, resolve, sep, win32 } from 'node:path'
 
 export const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
+const SAFE_POSIX_ARG_RE = /^[A-Za-z0-9_./:@=-]+$/
+const SAFE_WIN32_ARG_RE = /^[A-Za-z0-9_./:\\@=-]+$/
 
 export function isCaseInsensitivePlatform(platform = process.platform) {
   return platform === 'win32' || platform === 'darwin'
@@ -25,12 +27,33 @@ export function normalizePathForCompare(targetPath, platform = process.platform)
   return isCaseInsensitivePlatform(platform) ? abs.toLowerCase() : abs
 }
 
+/** 精确判断 candidatePath 是否等同于或位于 parentDir 内（正确区分 `..draft` 等合法目录名）。 */
 export function isSameOrSubpath(parentDir, candidatePath, platform = process.platform) {
   const pathApi = platform === 'win32' ? win32 : posix
   const parent = normalizePathForCompare(parentDir, platform)
   const child = normalizePathForCompare(candidatePath, platform)
   const rel = pathApi.relative(parent, child)
-  return rel === '' || (!rel.startsWith('..') && !pathApi.isAbsolute(rel))
+  if (rel === '') return true
+  if (rel === '..' || rel.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(rel)) return false
+  return true
+}
+
+/** 平台感知 Shell 参数安全引用（禁止用 JSON.stringify 充当 shell 引用）。 */
+export function formatShellArg(value, platform = process.platform) {
+  const s = String(value ?? '')
+  if (platform === 'win32') {
+    if (s.length === 0) return '""'
+    if (SAFE_WIN32_ARG_RE.test(s) && !s.endsWith('\\')) return s
+    if (/[$`]/.test(s)) return `'${s.replace(/'/g, "''")}'`
+    return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
+  }
+  if (s.length === 0) return "''"
+  if (SAFE_POSIX_ARG_RE.test(s)) return s
+  return `'${s.replace(/'/g, "'\\''")}'`
+}
+
+export function formatShellCommand(argv, platform = process.platform) {
+  return (argv || []).map((token) => formatShellArg(token, platform)).join(' ')
 }
 
 /** 安全 lstat：不跟随符号链接；仅对 ENOENT/ENOTDIR 返回 null，悬空链接仍返回 Stats。 */
@@ -45,6 +68,21 @@ export function lstatOrNull(filePath) {
 
 export function isSymlinkOrReparse(filePath) {
   return Boolean(lstatOrNull(filePath)?.isSymbolicLink())
+}
+
+export function isHardlinkedFile(st) {
+  return Boolean(st && st.isFile() && typeof st.nlink === 'number' && st.nlink > 1)
+}
+
+export function checkHardlinkConflict(destRoot, relPath) {
+  const st = lstatOrNull(join(destRoot, relPath))
+  if (!isHardlinkedFile(st)) return null
+  return {
+    path: relPath,
+    reason:
+      'Destination file is hard-linked (nlink > 1; blocked even with --force to prevent mutating linked files)',
+    fatal: true,
+  }
 }
 
 /**
@@ -168,6 +206,16 @@ export function checkDestPackageConflict(destRoot, force, reason) {
       },
     ]
   }
+  if (isHardlinkedFile(st)) {
+    return [
+      {
+        path: 'package.json',
+        reason:
+          'Destination package.json is hard-linked (nlink > 1; blocked even with --force to prevent mutating linked files)',
+        fatal: true,
+      },
+    ]
+  }
   return force ? [] : [{ path: 'package.json', reason }]
 }
 
@@ -225,20 +273,31 @@ export function toPublicProjectPlan(plan) {
   const copy = { ...plan }
   delete copy._writes
   delete copy._verifyDestination
+  delete copy._verifyWriteTarget
   return copy
 }
 
-function applyOnePlanWrite(root, item, force) {
+function precheckWriteTarget(root, item, verifyWriteTarget) {
   const safeRel = assertSafeRelativePath(item.path)
-  const symHit = findSymlinkInTargetTree(root, safeRel)
-  if (symHit) {
+  if (findSymlinkInTargetTree(root, safeRel)) {
     throw new Error(
       `Refusing to write through symbolic link (blocked even with --force): ${safeRel}`,
     )
   }
   const dest = assertInsideRoot(root, join(root, normalize(safeRel.split('/').join(sep))))
-  if (item.operation === 'preserve') return { rel: safeRel, written: false }
   const existing = lstatOrNull(dest)
+  if (isHardlinkedFile(existing)) {
+    throw new Error(
+      `Refusing to overwrite hard-linked destination file (nlink > 1, blocked even with --force): ${safeRel}`,
+    )
+  }
+  if (typeof verifyWriteTarget === 'function') verifyWriteTarget(dest, safeRel)
+  return { safeRel, dest, existing }
+}
+
+function applyOnePlanWrite(root, item, force, verifyWriteTarget) {
+  const { safeRel, dest, existing } = precheckWriteTarget(root, item, verifyWriteTarget)
+  if (item.operation === 'preserve') return { rel: safeRel, written: false }
   if (existing !== null && !force) {
     return { rel: safeRel, written: false }
   }
@@ -281,7 +340,7 @@ function assertExecutablePlan(plan, force) {
 
 /**
  * 落盘执行 ExecutableProjectPlan：dryRun=true 不写任何字节；拒绝无 `_writes` 的公开只读计划，
- * 存在冲突且未 force 时在创建任何目标目录前直接拒绝；符号链接与路径重叠任何时候都不可被 --force 绕过。
+ * 存在冲突且未 force 时在创建任何目标目录前直接拒绝；符号链接、硬链接与路径重叠任何时候都不可被 --force 绕过。
  */
 export function applyProjectPlan(plan, { dryRun = false, force = false } = {}) {
   const publicPlan = toPublicProjectPlan(plan)
@@ -293,19 +352,14 @@ export function applyProjectPlan(plan, { dryRun = false, force = false } = {}) {
   const root = assertDestinationRootSafe(plan.target)
   if (typeof plan._verifyDestination === 'function') plan._verifyDestination(root)
   for (const item of plan._writes) {
-    const symHit = findSymlinkInTargetTree(root, item.path)
-    if (symHit) {
-      throw new Error(
-        `Refusing to write through symbolic link (blocked even with --force): ${item.path}`,
-      )
-    }
+    precheckWriteTarget(root, item, plan._verifyWriteTarget)
   }
   mkdirSync(root, { recursive: true })
   const writtenFiles = []
   const preservedFiles = []
 
   for (const item of plan._writes) {
-    const res = applyOnePlanWrite(root, item, force)
+    const res = applyOnePlanWrite(root, item, force, plan._verifyWriteTarget)
     if (res.written) writtenFiles.push(res.rel)
     else preservedFiles.push(res.rel)
   }
