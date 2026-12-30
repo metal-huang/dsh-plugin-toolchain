@@ -52,14 +52,19 @@ await mock.close()
 
 ## 单独运行
 
-包根导出 `startMockServer`；`src/index.mjs` 同时也能当脚本直接跑。直接执行时会按环境变量起服务并打印一行 JSON，方便 CI 包装：
+本包在 `package.json` 中声明了指向 `src/index.mjs` 的 `dsh-llm-mock` `bin` 入口，可直接通过 `npx dsh-llm-mock` 启动（同时也继续支持编程式 `import` 或 `node ./node_modules/dsh-llm-mock/src/index.mjs`）。直接执行时会按环境变量启动服务并打印一行 JSON，方便 CI 包装：
 
 ```bash
-MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
-# {"t":"ready","url":"http://127.0.0.1:8123/v1","port":8123}
-```
+# 查看用法与环境变量（打印后直接退出 0，不占端口）
+npx dsh-llm-mock --help
 
-> ⚠️ **这个版本 `npx dsh-llm-mock` 不可用**——`package.json` 没有声明 `bin` 字段，npm 没有可执行目标。请用编程式 import，或上面 `node ./node_modules/...` 的形式。（等哪天补上 `bin` 字段，`npx` 就能用。）
+# 通过 npx 直接启动服务
+MOCK_PORT=8123 npx dsh-llm-mock
+# {"t":"ready","url":"http://127.0.0.1:8123/v1","port":8123}
+
+# 或用 Node 直接执行入口文件
+MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
+```
 
 ## API
 

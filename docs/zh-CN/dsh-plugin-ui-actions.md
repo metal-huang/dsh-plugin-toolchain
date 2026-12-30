@@ -45,7 +45,7 @@ await dismissOnboarding(page) // 首启的「预览版说明」弹窗，没有�
 await enableSetting(page, 'my-plugin.enabled', '1') // 插件开关多以 localStorage 存
 await page.reload()
 
-if (!(await smoke('data-my-plugin'))) throw new Error('插件没挂上')
+if (!(await smoke(page, 'data-my-plugin'))) throw new Error('插件没挂上')
 
 await typeDraft(page, 'hello from a test')
 await clickAttr(page, 'data-my-plugin')
@@ -95,7 +95,7 @@ await browser.close()
 | `pixelThreshold` | `0.1` | `pixelmatch` 的单像素色差阈值。 |
 | `maxDiffRatio` | `0.002` | 允许的差异像素**占比**——即 0.2%。 |
 
-首次返回 `{ status: 'created', file }`；在容差内返回 `{ status: 'match', file, diffPixels, diffRatio }`；超出则返回 `{ status: 'diff', file, diffFile?, diffPixels?, diffRatio?, reason? }`——会在金标准旁写一个 `.diff.png`；尺寸不同则直接短路成 `status: 'diff'` 并带 `reason`。容差是**含等号**的：100×100（10000 px）配默认 `0.002` 时，20 个差异像素是 `match`（ratio `0.002`），21 个就是 `diff`（ratio `0.0021`）——两者均已实测。
+首次返回 `{ status: 'created', file }`；在容差内返回 `{ status: 'match', file, diffPixels, diffRatio }`；超出则返回 `{ status: 'diff', file, diffFile?, diffPixels?, diffRatio?, reason? }`——会在金标准旁写一个 `.diff.png`；尺寸不同则直接短路成 `status: 'diff'` 并带 `reason`。容差是**含等号**的：100×100（10000 px）配默认 `0.002` 时，20 个差异像素是 `match`（ratio `0.002`），21 个就是 `diff`（ratio `0.0021`）。
 
 ### `goldenAria(page, name, opts)`
 
@@ -107,7 +107,7 @@ await browser.close()
 
 快照先归一化（每行 trim、压缩空白、丢空行）。返回 `{ status: 'created' | 'updated' | 'match' | 'diff', file, diffLines? }`；`diff` 时把新快照写到 `<name>.aria.diff.txt`。设 `GOLDEN_UPDATE=1` 重建基线（状态为 `updated`）。
 
-`diffLines` 是**多重集差异**，所以改一行会算成 **2**（基线少一行、新快照多一行）。默认下限是 3，因此这种单行改动仍判 `match`；已与「重写 200 行」一起实测，后者报 `diffLines: 202`、`status: 'diff'`。
+`diffLines` 是**多重集差异**，所以改一行会算成 **2**（基线少一行、新快照多一行）。默认下限是 3，因此这种单行改动仍判 `match`；例如，在 200 行基线中替换 101 行会得到 `diffLines: 202` 与 `status: 'diff'`。
 
 ### `rects` 返回值
 

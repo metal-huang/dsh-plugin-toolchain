@@ -88,6 +88,10 @@ try {
 | `killChild(child)` | 杀子进程（Windows 杀进程树，POSIX 杀进程组） |
 | `killActiveInstances(opts)` | 杀掉本进程起过的所有子进程（`{ keepHomes }`，默认 `false`），返回逐项清理结果数组 |
 | `shouldRemoveHome({ ownHome, keepHome })` | `ownHome && !keepHome`，即删除判定 |
+| `assertSafeHome(home)` | 强校验隔离 `DSH_HOME` 路径（拒绝根目录、用户主目录、`APPDATA`/`LOCALAPPDATA`、`cwd` 与系统临时根目录） |
+| `isDryRunEnabled()` | 当 `DSH_E2E_DRY_RUN=1` 时返回 `true` |
+| `assertDeletableHome(dir)` | 删除前硬位置断言：要求目标为 `os.tmpdir()` 直接子目录、带 `OWN_PREFIXES` 前缀且非受保护目录 |
+| `TMP_HOME_PACKAGE` | 生成临时 home 名称所用的包名前缀常量（`'dsh-isolated-env'`） |
 | `OWN_PREFIXES` | 本库拥有的两个临时 home 前缀 |
 
 ## `startInstance` 的全部选项

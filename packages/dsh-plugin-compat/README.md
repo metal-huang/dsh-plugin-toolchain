@@ -20,7 +20,7 @@ npx dsh-plugin-compat check
 ```text
 compat check:
   DSH version = 0.2.2-rc.5   engines.dsh=>=0.2.2-rc.5
-  testedOn    = 0.2.2-rc.5, 0.2.3-alpha.2
+  testedOn    = 0.2.2-rc.5, 0.2.3-alpha.2, 0.3.0-rc.4
   verdict     = OK
   self-test   = ok (dump-config ok)
 
@@ -33,7 +33,7 @@ compat check:
 npm i -D dsh-plugin-compat
 ```
 
-**Node >= 22.15.0**. Needs a DSH runtime for anything that shells out to `dsh` (`engines.dsh`: `>=0.2.2-rc.5`, tested on `0.2.2-rc.5` and `0.2.3-alpha.2`).
+**Node >= 22.15.0**. Needs a DSH runtime for anything that shells out to `dsh` (`engines.dsh`: `>=0.2.2-rc.5`, tested on `0.2.2-rc.5`, `0.2.3-alpha.2`, and `0.3.0-rc.4`).
 
 ## Quick start
 

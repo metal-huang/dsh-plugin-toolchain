@@ -9,8 +9,8 @@
 - `e2e:smoke` 覆盖不到的场景，改脚本本身去补，不许临场手搓。
 
 ## 结构
-- `packages/*`：13 个包（isolated-env / llm-mock / e2e / compat / diagnose / publish-check / gate-kit / scaffold-kit / testkit / bench / repro / ui-actions / session-assert）。
-- 核心簇分两个 changesets `fixed` 组（各组内同步版本）：**实例/E2E 栈** = `dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-e2e`、`dsh-plugin-ui-actions`；**兼容/诊断栈** = `dsh-plugin-compat`、`dsh-plugin-diagnose`。其余各自独立 semver。
+- `packages/*`：14 个包（1 个统一入口包 `dsh-plugin-toolchain` + 13 个工具/库包：isolated-env / llm-mock / e2e / compat / diagnose / publish-check / gate-kit / scaffold-kit / testkit / bench / repro / ui-actions / session-assert）。
+- 版本联动见 `.changeset/config.json`：两个 `fixed` 组（各组内同步版本）为**实例/E2E 栈**（`dsh-isolated-env`、`dsh-llm-mock`、`dsh-plugin-e2e`、`dsh-plugin-ui-actions`）与**兼容/诊断栈**（`dsh-plugin-compat`、`dsh-plugin-diagnose`）；三个 `linked` 组（同次发版联动版本）为（`dsh-plugin-publish-check`、`dsh-plugin-repro`）、（`dsh-plugin-gate-kit`、`dsh-plugin-scaffold-kit`）、（`dsh-plugin-bench`、`dsh-session-assert`、`dsh-plugin-testkit`）；其余（如 `dsh-plugin-toolchain`）独立 semver。
 - `gate/`：本仓库自己的门禁脚本与基线。`docs/`：规范与说明（`docs/prd`、`docs/spec` 本地保留、不入库）。
 
 ## 不能破的
@@ -32,7 +32,7 @@
 - **严禁在 PowerShell 中使用 `$home` 作为变量名**：PowerShell 大小写不敏感，`$HOME` 是系统内置只读自动变量，`$home = ...` 会静默失败并指向真实用户目录！临时隔离目录变量必须用 `$e2eHome` / `$tmpHome` 等无冲突名称。
 - **严禁在外部脚本手写 `Remove-Item -Recurse -Force` 清理 `DSH_E2E_HOME`**：删目录一律交给库内 `safeRemoveHome`——它先做位置断言（只删系统临时目录下、且带本库前缀的目录）+ 列出目录内容，再删；删不掉打 `[cleanup][FAILED]` 大声报错、绝不静默续跑。`browser`/`http` 走 `startInstance` 自建 home 的清理、`stdio` 走 `cleanupOwnHome`；调用方显式指定的 home 会先校验并登记，本库 sweep 跳过它。
 - **dry-run 验证**：设 `DSH_E2E_DRY_RUN=1` 后，本库支持的 home 清理入口只报告计划、不执行删除；`sweep()` 把计划放进 `wouldRemove`，`removed` 与 `freedBytes` 只统计真实结果，compat 探针也会明确报告保留路径。
-- **静态门禁**：`pnpm run script:safety` 扫描文档/技能/示例，禁止出现 `Remove-Item` / `rm -rf` / `$home=`，命中直接报错。
+- **静态门禁**：`pnpm run script:safety` 扫描根文档（`AGENTS.md` / `README.md` / `SECURITY.md`）、`docs/` 目录及 `packages/` 下路径含 `skill/` 或 `examples/` 的文本文件（当前正则仅匹配单数 `skill`，不含根 `skills/` 与包内复数 `skills/` 目录），禁止出现 `Remove-Item` / `rm -rf` / `$home=`，命中直接报错。
 - 不要用 `命令 | Select-Object -Last N` 包长跑进程（如 e2e/服务器）：管道要等 stdout 关闭，子进程句柄不关会让 pwsh 永久挂住。把输出重定向到日志文件，结束后再 tail。
 
 ## 发布

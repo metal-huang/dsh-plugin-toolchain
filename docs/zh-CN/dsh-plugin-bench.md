@@ -2,7 +2,7 @@
 
 [English](../../packages/dsh-plugin-bench/README.md) | 简体中文
 
-量「插件对一轮的代价」：把一个 `e2e` 配置跑 N 次，统计 **wall-clock 延迟**（min / mean / p50 / p95 / max）与通过率，可选与 baseline 配置做对比。
+量「插件对一轮的代价」：把一个 `e2e` 配置跑 N 次，统计 **wall-clock 延迟**（`min` / `mean` / `trimmedMean` / `p50` / `p95` / `max` / `stddev` / `IQR`）与通过率，可选与 baseline 配置做串行或 `--interleaved` 交替配对 A/B 对比。
 
 > 属于 [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) —— 面向 DeepSeek Harness（DSH）插件作者的 13 包测试、隔离运行环境、性能基准与质量门禁工具链。
 
@@ -30,9 +30,9 @@ npx dsh-plugin-bench run --config e2e.config.mjs
 # 跑 5 次，JSON 输出给 CI 用
 npx dsh-plugin-bench run --config e2e.config.mjs --runs 5 --json
 
-# 带插件 vs 不带插件，各跑 5 次
+# 带插件 vs 不带插件，各跑 5 轮并交替配对（抑制温度/后台漂移）
 npx dsh-plugin-bench run --config with-plugin.config.mjs \
-  --baseline without-plugin.config.mjs --runs 5
+  --baseline without-plugin.config.mjs --runs 5 --interleaved
 
 # 只校验路径，不真跑
 npx dsh-plugin-bench run --config e2e.config.mjs --dry-run
@@ -41,10 +41,11 @@ npx dsh-plugin-bench run --config e2e.config.mjs --dry-run
 纯文本输出：
 
 ```text
-bench: /abs/path/with-plugin.config.mjs
-  main: runs=5 pass=5 fail=0  min=8123 mean=8410.6 p50=8300 p95=9012 max=9012 ms
-  base: runs=5 pass=5 fail=0  min=7901 mean=8204.2 p50=8100 p95=8801 max=8801 ms
+bench: /abs/path/with-plugin.config.mjs (interleaved)
+  main: runs=5 pass=5 fail=0  min=8123 mean=8410.6 trimmed=8380.2 p50=8300 p95=9012 max=9012 sd=342.1 iqr=410 ms
+  base: runs=5 pass=5 fail=0  min=7901 mean=8204.2 trimmed=8185.0 p50=8100 p95=8801 max=8801 sd=315.4 iqr=390 ms
   delta: mean=206.4 ms, p95=211 ms（main - base）
+  pairedDelta: mean=206.4 trimmed=195.2 p50=200 iqr=110 ms (threshold=780 ms, significant=false)
 ```
 
 `delta` 恒为 `main - baseline`：正数表示主配置更慢。
@@ -64,7 +65,8 @@ bench: /abs/path/with-plugin.config.mjs
 | `--config <file>` | `e2e.config.mjs` | 要压测的 e2e 配置。相对 `cwd` 解析；不存在则退出 `1` |
 | `--runs <N>` | `1` | 每个配置跑几次。**必须是正整数**——`0`、`-1`、`2.5`、非数字一律退出 `2` |
 | `--baseline <file>` | — | 用来对比的第二个配置。存在性会提前校验（`--dry-run` 也校验），缺失退出 `1` |
-| `--json` | 关 | 打印完整结果对象，而不是每配置一行的摘要 |
+| `--interleaved` | 关 | 搭配 `--baseline` 时每轮交替顺序执行（偶数轮 `base -> main`，奇数轮 `main -> base`），并计算 `pairedDelta` 配对差值统计 |
+| `--json` | 关 | 打印完整结果对象，而不是摘要文本行 |
 | `--dry-run` | 关 | 校验 `--config` / `--baseline` / `--runs`，打印计划后退出 `0`，不真跑 |
 | `--help`、`-h` | — | 打印用法并退出 `0` |
 
@@ -81,26 +83,34 @@ bench: /abs/path/with-plugin.config.mjs
 ### 编程接口
 
 ```js
-import { runBench } from 'dsh-plugin-bench'
+import { runBench, stats, computePairedDelta } from 'dsh-plugin-bench'
 
-const r = runBench({ config: 'e2e.config.mjs', runs: 5, baseline: 'base.config.mjs' })
+const r = runBench({
+  config: 'e2e.config.mjs',
+  runs: 5,
+  baseline: 'base.config.mjs',
+  interleaved: true,
+})
 ```
 
 | 导出 | 签名 | 返回 |
 |---|---|---|
-| `runBench` | `runBench({ config, runs = 1, baseline = null, timeoutMs = 300000 })` | 见下 |
+| `runBench` | `runBench({ config, runs = 1, baseline = null, interleaved = false, timeoutMs = 300000 })` | `{ config, runs, interleaved, main, baseline, pairedDelta?, hostTelemetry, e2eBin }`（见下） |
+| `stats` | `stats(times)` | `{ runs, minMs, meanMs, trimmedMeanMs, p50Ms, p95Ms, maxMs, stddevMs, iqrMs }` |
+| `computePairedDelta` | `computePairedDelta(mainTimes, baseTimes, { minNoiseFloorMs = 15 } = {})` | `{ pairs, droppedPairs, deltasMs, meanMs, trimmedMeanMs, p50Ms, iqrMs, stddevMs, thresholdMs, significant }` |
 
-返回结构：
+`runBench` 返回结构：
 
 | 字段 | 含义 |
 |---|---|
 | `config` | 主配置的绝对路径 |
 | `runs` | 请求的运行次数 |
-| `main` | 主配置的 `{ config, runs, pass, fail, stats, results }` |
-| `baseline` | 同结构，另加 `deltaMeanMs` / `deltaP95Ms`；没给 baseline 时为 `null` |
+| `interleaved` | 当 `interleaved: true` 且提供 `baseline` 时为 `true`，否则 `false` |
+| `main` | 主配置的运行记录 `{ config, runs, pass, fail, stats, results }`；其中 `stats` 为 `{ runs, minMs, meanMs, trimmedMeanMs, p50Ms, p95Ms, maxMs, stddevMs, iqrMs }`，`results` 为每次运行明细 `[{ ms, exitCode, failed, lane }, …]` |
+| `baseline` | 同结构的运行记录，另加 `deltaMeanMs`、`deltaP95Ms` 及（交替模式下的）`pairedDelta`；未给 baseline 时为 `null` |
+| `pairedDelta` | 仅在开启 `interleaved` 且提供 `baseline` 时出现：仅纳入双边均通过的配对样本计算的 `candidate - baseline` 差值统计（`{ pairs, droppedPairs, deltasMs, meanMs, trimmedMeanMs, p50Ms, iqrMs, stddevMs, thresholdMs, significant }`） |
+| `hostTelemetry` | 宿主机采集信息 `{ platform, arch, cpuModel, cpuCores, loadavgBefore, loadavgAfter }` |
 | `e2eBin` | 解析到的 `dsh-plugin-e2e` bin 绝对路径 |
-| `stats` | `{ runs, minMs, meanMs, p50Ms, p95Ms, maxMs }`——`meanMs` 保留 1 位小数，百分位用最近秩法 |
-| `results` | 每次运行的明细：`{ ms, exitCode, failed, lane }` |
 
 `timeoutMs` 是**单次** e2e 运行的超时（默认 5 分钟），**没有**对应的 CLI 参数——要改只能走 API。
 

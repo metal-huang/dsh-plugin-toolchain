@@ -17,7 +17,7 @@ Only remember one package name: **`dsh-plugin-toolchain`**. Installing it inside
 
 | Tier | Where It Installs | Command | Packages Included |
 |---|---|---|---|
-| **`host`** | DSH profile (end users & authors) | `dsh plugin add dsh-plugin-toolchain` | `dsh-plugin-toolchain` (bundles L1 pure-JS packages only) |
+| **`host`** | DSH `web` profile (end users & authors; Desktop uses the Desktop Plugin Manager UI) | `dsh plugin --profile web add dsh-plugin-toolchain` | `dsh-plugin-toolchain` (bundles L1 pure-JS packages only) |
 | **`minimal`** | Plugin repo `devDependencies` (zero browser deps) | `npx dsh-plugin-toolchain init --dir . --profile minimal` | `dsh-plugin-testkit`, `dsh-isolated-env`, `dsh-llm-mock`, `dsh-session-assert`, `dsh-plugin-publish-check`, `dsh-plugin-gate-kit` |
 | **`e2e`** | Plugin repo `devDependencies` (extends `minimal`) | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench`, `playwright-core` (+ minimal `dsh-e2e.config.mjs` and `e2e/smoke.spec.mjs` if missing) |
 
@@ -26,10 +26,10 @@ Only remember one package name: **`dsh-plugin-toolchain`**. Installing it inside
 ### 1. Install in DSH (`host` tier)
 
 ```bash
-dsh plugin add dsh-plugin-toolchain
+dsh plugin --profile web add dsh-plugin-toolchain
 ```
 
-Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`.
+Installs into the `web` profile (for `dsh web`; for Desktop, install via the Desktop app's Plugin Manager UI). Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`.
 
 ### 2. Audit a Third-Party Plugin Before Installing (Zero Execution)
 

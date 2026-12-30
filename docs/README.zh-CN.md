@@ -2,7 +2,7 @@
 
 [English](../README.md) | 简体中文
 
-**面向 DeepSeek Harness（DSH）的四层 14 包插件工程工具链：覆盖装前离线安全验货、软件状态隔离测试、浏览器 E2E 与交替配对 A/B 基准。** 完整四层架构说明见 [DSH 工具链架构指南](https://metal-huang.github.io/dsh/toolchain/)，热门前 30 社区插件离线体检与 20 轮启动 / 30 轮对话实测见 [DSH 热门插件体检报告](https://metal-huang.github.io/dsh-plugin-toolchain/report/)。
+**面向 DeepSeek Harness（DSH）的四层 14 包插件工程工具链：覆盖装前离线安全验货、软件状态隔离测试、浏览器 E2E 与交替配对 A/B 基准。** 完整四层架构说明见 [DSH 工具链架构指南](https://metal-huang.github.io/dsh/toolchain/)，热门前 30 社区插件离线体检与 20 轮启动 / 30 轮对话实测见 [DSH 热门插件体检报告](https://metal-huang.github.io/dsh-plugin-toolchain/report/)，生态全局与生产级插件参考见 [DeepSeek Harness 开源生态总览](https://metal-huang.github.io/dsh/)。
 
 只需记住一个包名：**`dsh-plugin-toolchain`**。它既是装在 DSH 宿主内的极轻纯 JS 入口（原生 `SkillProvider` + 5 个只读 Agent 工具 + 统一 CLI，零浏览器与原生编译依赖），也能在目标插件仓库按需引导 `minimal` / `e2e` 两档测试依赖。
 
@@ -11,10 +11,10 @@
 ### 1. 在 DSH 宿主安装（`host` 档 — 普通用户与插件作者通用）
 
 ```bash
-dsh plugin add dsh-plugin-toolchain@latest
+dsh plugin --profile web add dsh-plugin-toolchain@latest
 ```
 
-自动挂载内置 `dsh-plugin-toolchain` 技能与 5 个纯只读 Agent 工具（`dsh_toolchain_audit_package`、`dsh_toolchain_diagnose`、`dsh_toolchain_publish_check`、`dsh_toolchain_compat`、`dsh_toolchain_preflight`），不引入 Playwright 或安装脚本。建议附带 `@latest` 以避免命中旧缓存。
+安装到 `web` profile（供 `dsh web` 使用；Desktop 桌面版请在桌面端插件管理界面安装）。自动挂载内置 `dsh-plugin-toolchain` 技能与 5 个纯只读 Agent 工具（`dsh_toolchain_audit_package`、`dsh_toolchain_diagnose`、`dsh_toolchain_publish_check`、`dsh_toolchain_compat`、`dsh_toolchain_preflight`），不引入 Playwright 或安装脚本。建议附带 `@latest` 以避免命中旧缓存。
 
 ### 2. 装前离线安全验货（零代码执行）
 
@@ -49,7 +49,7 @@ npx dsh-plugin-toolchain tiers
 
 | 包 | 做什么 |
 |---|---|
-| **[dsh-plugin-toolchain](../packages/dsh-plugin-toolchain)** | 纯 JS 统一 DSH 插件入口（`dsh plugin add dsh-plugin-toolchain`）：原生 `SkillProvider`、5 个只读 Agent 工具、`minimal`/`e2e` 工作区引导器与统一 CLI。零重依赖。 |
+| **[dsh-plugin-toolchain](../packages/dsh-plugin-toolchain)** | 纯 JS 统一 DSH 插件入口（`dsh plugin --profile web add dsh-plugin-toolchain`）：原生 `SkillProvider`、5 个只读 Agent 工具、`minimal`/`e2e` 工作区引导器与统一 CLI。零重依赖。 |
 
 ### L1 — 静态与安全体检（随 `dsh-plugin-toolchain` 内置）
 
@@ -145,6 +145,23 @@ pnpm run publish:packages  # 真发布，按依赖序，失败即停
 ```
 
 **`e2e:smoke` 验证的边界**：它用本仓库 `scaffold-kit` 临时生成一个插件，再用本仓库的 E2E/mock 工具驱动真实隔离 DSH 与浏览器。这是**工具链自举闭环**，不是本仓库自身发布包的产品自测。
+
+## 使用本工具链构建与验证的生产级 DSH 插件
+
+- **[dsh-workspace-split](https://github.com/metal-huang/dsh-workspace-split)**（`@metal-huang/dsh-workspace-split`）—— 面向 DeepSeek Harness 的可拖拽多会话实时分屏网格（选择器最高 5×6，默认上限 10 格、可在设置中调高至 30 格），支持完整输入区、格内审批、项目固定与逐格缩放记忆。
+- **[dsh-session-recap](https://github.com/metal-huang/dsh-session-recap)**（`dsh-session-recap`）—— 纯 Node.js（零 Python）的分叉感知会话回顾插件，原生挂载于 SessionPanel，支持侧栏分叉树嵌套（可展开/折叠）与分支自动命名。
+- **[dsh-prompt-wit](https://github.com/metal-huang/dsh-prompt-wit)**（`dsh-prompt-wit`）—— 嵌入 DSH 输入区的上下文感知提示词补全与歧义澄清插件。
+
+## 常见问题与定位澄清
+
+- **`dsh-plugin-toolchain` 是本地 C/C++/Rust/Go 编译器或 SDK 管理器吗？**
+  不是。虽然名字含 “toolchain”，但本仓库专门用于 **DeepSeek Harness（DSH）JavaScript/TypeScript 插件**的开发、离线安全验货、状态隔离测试与性能基准（要求 Node >= 22.15.0）。
+- **执行 `dsh plugin --profile web add dsh-plugin-toolchain` 会安装 Playwright 或浏览器吗？**
+  不会。`host` 档仅安装 `dsh-plugin-toolchain` 及其 5 个纯 JS 的 L1 同仓子包——零浏览器下载、零 Playwright 二进制、零安装脚本。浏览器 E2E（`e2e` 档）严格按需在目标插件仓库中启用。
+- **可以在安装第三方 DSH 插件之前先做安全检查吗？**
+  可以。运行 `npx dsh-plugin-toolchain audit <npm包名或spec> --deps-tree`（或在 DSH 中调用 `dsh_toolchain_audit_package` 工具），即可在纯 Node 中离线解包并检查 tarball，不执行任何生命周期脚本。
+- **`dsh-isolated-env` 是 OS 安全沙盒吗？**
+  不是。它提供软件状态隔离（独立 `DSH_HOME`、profile、工作区与端口），避免自动化测试触碰真实 `~/.dsh`。动态运行不可信插件时，请结合离线 `audit` 与 Windows Sandbox 或一次性云端 VM 使用。
 
 ## 隔离边界与安全说明
 

@@ -24,14 +24,14 @@ npx dsh-plugin-e2e run               # 默认读 ./e2e.config.mjs
 
 | 命令 | 作用 |
 |---|---|
-| `run --config <file>` | 跑 spec。选项：`--channel msedge\|chromium`、`--plugin <dir>`、`--spec <file>`、`--json`、`--keep-home`、`--keep-on-failure`、`--max-parallel N`、`--no-sweep` |
+| `run --config <file>` | 跑 spec。选项：`--channel chromium\|chrome\|msedge`、`--plugin <dir>`、`--spec <file>`、`--out <dir>`、`--json`、`--keep-home`、`--keep-on-failure`、`--max-parallel N`、`--no-sweep` |
 | `install-browser` | 安装 Playwright Chromium（调 `playwright-core` 的 CLI，不需要额外的 `playwright` 包） |
 | `init --dir <dir>` | 生成 `e2e.config.mjs` + `e2e/e2e.spec.mjs` 骨架 |
 | `mock-server` | 启动自带的 OpenAI 兼容 mock 服务 |
 | `print-skill` | 打印随包发布的作者 skill |
 | `install-skill --dir <dir>` | 把 skill 复制进你的项目 |
 
-退出码：`0` = PASS，`1` = FAIL，`2` = 用法错误。
+退出码：`0` = PASS（含 `--help`），`1` = 测试失败或运行/配置错误（含未知子命令），`2` = `--max-parallel` 参数非法。
 
 ## `e2e.config.mjs`
 

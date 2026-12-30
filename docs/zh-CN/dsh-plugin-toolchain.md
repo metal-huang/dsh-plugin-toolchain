@@ -2,7 +2,7 @@
 
 [English](../../packages/dsh-plugin-toolchain/README.md) | 简体中文
 
-**DeepSeek Harness（DSH）四层 14 包插件工具链的统一入口：原生 `SkillProvider`、5 个纯只读 Agent 工具（含零执行装前验货）、分档工作区引导器与轻量统一 CLI。**
+**DeepSeek Harness（DSH）四层 14 包插件工具链的统一入口：原生 `SkillProvider`、5 个纯只读 Agent 工具（含零执行装前验货）、分档工作区引导器与轻量统一 CLI。** 详见 [DSH 工具链架构指南](https://metal-huang.github.io/dsh/toolchain/) 与 [DSH 生态总览](https://metal-huang.github.io/dsh/)。
 
 只需记住一个包名：**`dsh-plugin-toolchain`**。在 DSH 宿主内安装它零浏览器二进制、零 Playwright 重依赖、零安装期脚本（仅依赖同仓 5 个纯 JS 轻量子包）。
 
@@ -17,7 +17,7 @@
 
 | 分档 | 安装位置 | 命令 | 包含依赖 |
 |---|---|---|---|
-| **`host`** | DSH 宿主 profile（普通用户与插件作者） | `dsh plugin add dsh-plugin-toolchain` | `dsh-plugin-toolchain`（仅随包携带 L1 纯 JS 轻量包） |
+| **`host`** | DSH `web` profile（普通用户与插件作者；Desktop 请在桌面端插件管理界面安装） | `dsh plugin --profile web add dsh-plugin-toolchain` | `dsh-plugin-toolchain`（仅随包携带 L1 纯 JS 轻量包） |
 | **`minimal`** | 目标插件仓 `devDependencies`（零浏览器依赖） | `npx dsh-plugin-toolchain init --dir . --profile minimal` | `dsh-plugin-testkit`、`dsh-isolated-env`、`dsh-llm-mock`、`dsh-session-assert`、`dsh-plugin-publish-check`、`dsh-plugin-gate-kit` |
 | **`e2e`** | 目标插件仓 `devDependencies`（叠加在 `minimal` 之上） | `npx dsh-plugin-toolchain init --dir . --profile e2e` | `minimal` + `dsh-plugin-e2e`、`dsh-plugin-ui-actions`、`dsh-plugin-bench`、`playwright-core`（若缺 `dsh-e2e.config.mjs` 与 `e2e/smoke.spec.mjs` 则自动生成最小可运行模板） |
 
@@ -26,10 +26,10 @@
 ### 1. 在 DSH 中安装（`host` 档）
 
 ```bash
-dsh plugin add dsh-plugin-toolchain
+dsh plugin --profile web add dsh-plugin-toolchain
 ```
 
-兼容 DSH `0.2.x` 与 `0.3.x`（`engines.dsh: >=0.2.2-rc.5`）：顶层 `inject = []`，通过独立 `ctx.inject` 按需挂载 `skills` 与 `tools`。
+安装到 `web` profile（供 `dsh web` 使用；Desktop 桌面版请在桌面端插件管理界面安装）。兼容 DSH `0.2.x` 与 `0.3.x`（`engines.dsh: >=0.2.2-rc.5`）：顶层 `inject = []`，通过独立 `ctx.inject` 按需挂载 `skills` 与 `tools`。
 
 ### 2. 安装第三方插件前零执行验货
 
@@ -85,6 +85,12 @@ npx dsh-plugin-toolchain skill print                         # 或：skill insta
 ```
 
 为检查或引导子命令加上 `--json` 可输出结构化 JSON。
+
+## 常见问题与定位澄清
+
+- **`dsh-plugin-toolchain` 是编译器/SDK 管理器（gcc、cargo、go）吗？** 不是——它专门用于 **DeepSeek Harness（DSH）JS/TS 插件**的开发、离线安全验货、状态隔离测试与性能基准。
+- **在 DSH 中安装 `dsh-plugin-toolchain` 会拉取 Playwright 吗？** 不会——`host` 档只包含纯 JS 包（L0 + L1）；`minimal` 与 `e2e` 档按需在目标插件仓库中引导安装。
+- **使用本工具链的生产级 DSH 插件**：[dsh-workspace-split](https://github.com/metal-huang/dsh-workspace-split)、[dsh-session-recap](https://github.com/metal-huang/dsh-session-recap) 与 [dsh-prompt-wit](https://github.com/metal-huang/dsh-prompt-wit)。
 
 ## 隔离边界与安全说明
 

@@ -69,7 +69,7 @@ dsh-plugin-repro --help
 
 | File | Written when | Contents |
 |---|---|---|
-| `manifest.json` | always | `tool`, `toolVersion` (this package's own version, read from its `package.json`), `createdAt`, `node`, `platform`, `arch`, `cwd`, `gitHead`, `gitHeadNote`, `note`, and `dsh: { cli, version, ok }` when `--dsh` was given. |
+| `manifest.json` | always | `tool`, `toolVersion` (this package's own version, read from its `package.json`), `createdAt`, `node`, `platform`, `arch`, `cwd`, `gitHead`, optional `gitHeadNote` (when `gitHead` is `null`), optional `note` (only included when `--note` / `note` is provided), and optional `dsh: { cli, version, ok }` when `--dsh` was given. |
 | `env.json` | always | `DSH_CLI` (`--dsh` or the `DSH_CLI` env var), `DSH_E2E_HOME`, `cwd`. |
 | `plugin.package.json` | `--plugin` given and it has a `package.json` | The plugin manifest, parsed as JSON and re-serialized (or written as a string if it does not parse). Either way it goes through redaction. |
 | `profile-checks.json` | `--profile-dir` given | Result of `runFileChecks(profileDir, { plugin: null })` — every declared dependency, not just one. On a thrown error, `{ error: "…" }`. |
@@ -110,7 +110,7 @@ Everything written goes through `redact` first. In strings:
 | `authorization: …` (not already `Basic`/`Bearer`) | `authorization: ***` |
 | `token` / `secret` / `password` / `passwd` / `apiKey` / `openaiKey` / `accessToken` / `refreshToken` followed by `:` or `=` | value replaced by `***` |
 
-In objects, a key matching exactly (case-insensitive) `authorization`, `token`, `access_token`, `refresh_token`, `api_key`, `openai_key`, `secret`, `client_secret`, `password`, `passwd`, `pwd`, `cookie`, `credential`, `private_key` has its whole value replaced with `***`. The match is anchored on purpose, so counters such as `tokens`, `maxTokens`, `prompt_tokens`, `tokenCount` are left intact.
+In objects, a key matching (case-insensitive) `authorization`, `token`, `access_token`, `refresh_token`, `api_key`, `openai_key`, `secret`, `client_secret`, `password`, `passwd`, `pwd`, `cookie`, `credential`, `private_key` — including hyphenated (`api-key`, `access-token`, `client-secret`, `private-key`, etc.) and no-separator (`apiKey`, `accessToken`, etc.) variants — has its whole value replaced with `***`. The match is anchored on purpose, so counters such as `tokens`, `maxTokens`, `prompt_tokens`, `tokenCount` are left intact.
 
 ## Exit codes
 

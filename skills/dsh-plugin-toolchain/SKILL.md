@@ -17,7 +17,7 @@ Only remember one entry point: **`dsh-plugin-toolchain`**. Use this guide both w
 | **L3 Browser E2E & Benchmarking** | Playwright browser/HTTP/stdio/desktop E2E runner, DSH web UI helpers, paired interleaved A/B latency benchmarks | `dsh-plugin-e2e`, `dsh-plugin-ui-actions`, `dsh-plugin-bench` |
 
 Three installation tiers:
-- **`host`** (in DSH profile): `dsh plugin add dsh-plugin-toolchain` (L0 + L1 pure JS only, zero browser or native build dependencies).
+- **`host`** (in DSH `web` profile for `dsh web`; for Desktop, install via the Desktop Plugin Manager UI): `dsh plugin --profile web add dsh-plugin-toolchain` (L0 + L1 pure JS only, zero browser or native build dependencies).
 - **`minimal`** (in plugin repo, pure Node, zero browser deps): `npx dsh-plugin-toolchain init --dir . --profile minimal`.
 - **`e2e`** (in plugin repo, adds Playwright E2E + paired A/B bench on top of `minimal`): `npx dsh-plugin-toolchain init --dir . --profile e2e`.
 
@@ -62,7 +62,7 @@ Workspace scaffolding, file generation (`init`), browser E2E, and benchmarking i
 
 ## Recommended Engineering Loop
 
-1. **Before Installing Any Third-Party Plugin**: Call `dsh_toolchain_audit_package` with `packageSpec` and `depsTree: true`. Inspect `risk`, `nativeBinaries`, `disguisedBinaries`, `installScripts`, and `transitiveInstallScripts` before running `dsh plugin add`.
+1. **Before Installing Any Third-Party Plugin**: Call `dsh_toolchain_audit_package` with `packageSpec` and `depsTree: true`. Inspect `risk`, `nativeBinaries`, `disguisedBinaries`, `installScripts`, and `transitiveInstallScripts` before running `dsh plugin --profile web add` (or installing via the Desktop Plugin Manager UI).
 2. **Bootstrap Your Plugin Repo**: Run `npx dsh-plugin-toolchain init --dir . --profile minimal` (pure Node) or `--profile e2e` (with Playwright + bench), then `pnpm install`.
 3. **Preflight & Manifest**: Call `dsh_toolchain_preflight` and `dsh_toolchain_compat` (`mode: "manifest"`).
 4. **Unit & Isolated E2E**: Run `dsh-plugin-testkit` unit tests and `pnpm run test:e2e` (software-isolated temp `DSH_HOME`).

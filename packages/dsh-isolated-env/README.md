@@ -88,6 +88,10 @@ All of these are real named exports of the package root (`./src/index.mjs`).
 | `killChild(child)` | Kill a child (process tree on Windows, process group on POSIX) |
 | `killActiveInstances(opts)` | Kill every child this process started; return one cleanup result per child |
 | `shouldRemoveHome({ ownHome, keepHome })` | `ownHome && !keepHome` — the deletion predicate |
+| `assertSafeHome(home)` | Validate an isolated `DSH_HOME` path (rejects root, home, `APPDATA`/`LOCALAPPDATA`, `cwd`, and temp root) |
+| `isDryRunEnabled()` | Return `true` when `DSH_E2E_DRY_RUN=1` |
+| `assertDeletableHome(dir)` | Fail-loud pre-delete guard verifying `dir` is a direct child of `os.tmpdir()` with an `OWN_PREFIXES` prefix and not a protected directory |
+| `TMP_HOME_PACKAGE` | Package prefix constant (`'dsh-isolated-env'`) used for generated temp-home names |
 | `OWN_PREFIXES` | The two library-owned temporary-home prefixes |
 
 ## `startInstance` options

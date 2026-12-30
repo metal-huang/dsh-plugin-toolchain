@@ -2,7 +2,7 @@
 
 English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-bench.md)
 
-Measure what a plugin costs per turn: run an `e2e` config N times and report wall-clock latency (min / mean / p50 / p95 / max) plus pass rate, optionally diffing against a baseline config.
+Measure what a plugin costs per turn: run an `e2e` config N times and report wall-clock latency (`min` / `mean` / `trimmedMean` / `p50` / `p95` / `max` / `stddev` / `IQR`) plus pass rate, optionally diffing against a baseline config (sequentially or with `--interleaved` paired A/B rounds).
 
 > Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
@@ -30,9 +30,9 @@ npx dsh-plugin-bench run --config e2e.config.mjs
 # 5 runs, JSON output for CI
 npx dsh-plugin-bench run --config e2e.config.mjs --runs 5 --json
 
-# with-plugin vs without-plugin, 5 runs each
+# with-plugin vs without-plugin, 5 interleaved paired rounds (counters thermal/background drift)
 npx dsh-plugin-bench run --config with-plugin.config.mjs \
-  --baseline without-plugin.config.mjs --runs 5
+  --baseline without-plugin.config.mjs --runs 5 --interleaved
 
 # validate paths only, do not run anything
 npx dsh-plugin-bench run --config e2e.config.mjs --dry-run
@@ -41,10 +41,11 @@ npx dsh-plugin-bench run --config e2e.config.mjs --dry-run
 Plain-text output:
 
 ```text
-bench: /abs/path/with-plugin.config.mjs
-  main: runs=5 pass=5 fail=0  min=8123 mean=8410.6 p50=8300 p95=9012 max=9012 ms
-  base: runs=5 pass=5 fail=0  min=7901 mean=8204.2 p50=8100 p95=8801 max=8801 ms
+bench: /abs/path/with-plugin.config.mjs (interleaved)
+  main: runs=5 pass=5 fail=0  min=8123 mean=8410.6 trimmed=8380.2 p50=8300 p95=9012 max=9012 sd=342.1 iqr=410 ms
+  base: runs=5 pass=5 fail=0  min=7901 mean=8204.2 trimmed=8185.0 p50=8100 p95=8801 max=8801 sd=315.4 iqr=390 ms
   delta: mean=206.4 ms, p95=211 ms（main - base）
+  pairedDelta: mean=206.4 trimmed=195.2 p50=200 iqr=110 ms (threshold=780 ms, significant=false)
 ```
 
 `delta` is always `main - baseline`: positive means the main config is slower.
@@ -64,7 +65,8 @@ bench: /abs/path/with-plugin.config.mjs
 | `--config <file>` | `e2e.config.mjs` | e2e config to benchmark. Resolved relative to `cwd`; must exist or exit `1` |
 | `--runs <N>` | `1` | How many times to run each config. **Must be a positive integer** — `0`, `-1`, `2.5` and non-numeric all exit `2` |
 | `--baseline <file>` | — | Second config to compare against. Existence is validated up front (even under `--dry-run`); missing → exit `1` |
-| `--json` | off | Print the full result object as JSON instead of the one-line-per-config summary |
+| `--interleaved` | off | Alternate `baseline`/`main` order across rounds (even rounds `base -> main`, odd rounds `main -> base`) when `--baseline` is provided, and compute `pairedDelta` |
+| `--json` | off | Print the full result object as JSON instead of the summary lines |
 | `--dry-run` | off | Validate `--config` / `--baseline` / `--runs`, print the plan, exit `0` without running anything |
 | `--help`, `-h` | — | Print usage and exit `0` |
 
@@ -81,26 +83,34 @@ Both `--runs 5` and `--runs=5` forms are accepted.
 ### Programmatic API
 
 ```js
-import { runBench } from 'dsh-plugin-bench'
+import { runBench, stats, computePairedDelta } from 'dsh-plugin-bench'
 
-const r = runBench({ config: 'e2e.config.mjs', runs: 5, baseline: 'base.config.mjs' })
+const r = runBench({
+  config: 'e2e.config.mjs',
+  runs: 5,
+  baseline: 'base.config.mjs',
+  interleaved: true,
+})
 ```
 
 | Export | Signature | Returns |
 |---|---|---|
-| `runBench` | `runBench({ config, runs = 1, baseline = null, timeoutMs = 300000 })` | See below |
+| `runBench` | `runBench({ config, runs = 1, baseline = null, interleaved = false, timeoutMs = 300000 })` | `{ config, runs, interleaved, main, baseline, pairedDelta?, hostTelemetry, e2eBin }` (see below) |
+| `stats` | `stats(times)` | `{ runs, minMs, meanMs, trimmedMeanMs, p50Ms, p95Ms, maxMs, stddevMs, iqrMs }` |
+| `computePairedDelta` | `computePairedDelta(mainTimes, baseTimes, { minNoiseFloorMs = 15 } = {})` | `{ pairs, droppedPairs, deltasMs, meanMs, trimmedMeanMs, p50Ms, iqrMs, stddevMs, thresholdMs, significant }` |
 
-Return shape:
+Return shape of `runBench`:
 
 | Field | Meaning |
 |---|---|
 | `config` | Absolute path of the main config |
 | `runs` | Requested run count |
-| `main` | `{ config, runs, pass, fail, stats, results }` for the main config |
-| `baseline` | Same object plus `deltaMeanMs` / `deltaP95Ms`; `null` when no baseline |
+| `interleaved` | `true` when `interleaved: true` and `baseline` was given; `false` otherwise |
+| `main` | `{ config, runs, pass, fail, stats, results }` for the main config, where `stats` is `{ runs, minMs, meanMs, trimmedMeanMs, p50Ms, p95Ms, maxMs, stddevMs, iqrMs }` and `results` is the per-run array `[{ ms, exitCode, failed, lane }, …]` |
+| `baseline` | Same run-record shape plus `deltaMeanMs`, `deltaP95Ms`, and (when interleaved) `pairedDelta`; `null` when no baseline |
+| `pairedDelta` | Present only when `interleaved` is `true` (with a baseline): paired `candidate - baseline` delta summary across passed pairs (`{ pairs, droppedPairs, deltasMs, meanMs, trimmedMeanMs, p50Ms, iqrMs, stddevMs, thresholdMs, significant }`) |
+| `hostTelemetry` | `{ platform, arch, cpuModel, cpuCores, loadavgBefore, loadavgAfter }` |
 | `e2eBin` | Absolute path of the resolved `dsh-plugin-e2e` bin |
-| `stats` | `{ runs, minMs, meanMs, p50Ms, p95Ms, maxMs }` — `meanMs` rounded to 1 decimal, percentiles by nearest-rank |
-| `results` | Per-run array: `{ ms, exitCode, failed, lane }` |
 
 `timeoutMs` is per single e2e run (default 5 minutes) and is **not** exposed as a CLI flag — set it through the API if you need a different ceiling.
 

@@ -46,7 +46,7 @@ npx dsh-plugin-gate-kit check --dir .
 
 | 选项 | 默认值 | 含义 |
 |---|---|---|
-| `--dir <dir>` | `.` | 要检查 `node_modules` 的目录（`init` 时是 `gate/` 写入的位置）。必须是**独立的两个 token**：`--dir path`，不是 `--dir=path` |
+| `--dir <dir>` | `.` | 要检查 `node_modules` 的目录（`init` 时是 `gate/` 写入的位置）。同时支持 `--dir <dir>` 与 `--dir=<dir>` |
 | `--help`、`-h`、`help` | — | 打印用法并退出 `0` |
 
 子命令必须写在**最前面**。`dsh-plugin-gate-kit --dir .` 会被当成 `未知子命令: --dir`（退出 `2`）。
@@ -62,7 +62,7 @@ npx dsh-plugin-gate-kit check --dir .
 ### 编程接口
 
 ```js
-import { checkNative, assertNativePlatform } from 'dsh-plugin-gate-kit'
+import { checkNative, assertNativePlatform, renderPreflightScript } from 'dsh-plugin-gate-kit'
 
 const problems = checkNative(process.cwd())  // [] 表示干净
 assertNativePlatform(process.cwd())          // 有问题时抛错
@@ -72,6 +72,7 @@ assertNativePlatform(process.cwd())          // 有问题时抛错
 |---|---|---|
 | `checkNative` | `checkNative(dir)` | `{ type, pkg, detail }` 数组；空数组表示干净 |
 | `assertNativePlatform` | `assertNativePlatform(dir = process.cwd())` | 有问题时抛 `Error`，逐条列出并带修复提示 |
+| `renderPreflightScript` | `renderPreflightScript()` | 返回 `init` 所写入的完整 `gate/preflight.mjs` 源码字符串 |
 
 `type` 取 `'wrong-os'`（别的平台的原生包）或 `'missing-current'`（装了 jscpd 但缺当前平台的原生包）。
 
@@ -118,12 +119,9 @@ gate check: .
 
 ## 注意事项
 
-- `init` 铺出来的 `gate/preflight.mjs` 是一份**简化副本**，不是本包的实现。两处真实差异：
-  - 只实现了 `wrong-os` 规则（没有 `missing-current` / jscpd 检查）；
-  - 那里的 `checkNative` 返回**字符串**数组，而本包导出返回的是 `{ type, pkg, detail }` 对象。
-  如果依赖返回结构或 jscpd 规则，请用本包的 `checkNative` / `assertNativePlatform`，不要用生成出来的文件。
-- 生成脚本的 CLI 分支以**无参**方式调 `checkNative()`，所以 `node gate/preflight.mjs` 检查的是**当前工作目录**，不是你传给 `init` 的 `--dir`。请在仓库根跑，或在 import 时显式传目录。
-- `--dir` 是按位置读的；`--dir=value` 会静默退回 `.`。
+- `init` 生成的 `gate/preflight.mjs` 由 `renderPreflightScript()` 直接嵌入本包 `src/preflight.mjs` 的完整实现源码，与包导出保持一致：包含 `wrong-os` 与 jscpd `missing-current` 两条规则，且 `checkNative(dir)` 返回 `{ type, pkg, detail }[]` 对象数组。
+- 生成脚本的 CLI 入口支持可选位置参数 `node gate/preflight.mjs [dir]`；省略 `[dir]` 时检查 `process.cwd()`（不会自动沿用 `init --dir` 传入的目录）。
+- `--dir` 同时支持 `--dir <dir>` 与 `--dir=<dir>` 两种写法（默认 `.`）。
 - `init` 永不覆盖已存在的 `gate/preflight.mjs`——想要新副本请先删掉旧文件。
 - 要求 **Node >= 22.15.0**（全仓统一基线）。
 

@@ -24,14 +24,14 @@ npx dsh-plugin-e2e run               # reads ./e2e.config.mjs
 
 | Command | What it does |
 |---|---|
-| `run --config <file>` | Run the spec. Options: `--channel msedge\|chromium`, `--plugin <dir>`, `--spec <file>`, `--json`, `--keep-home`, `--keep-on-failure`, `--max-parallel N`, `--no-sweep` |
+| `run --config <file>` | Run the spec. Options: `--channel chromium\|chrome\|msedge`, `--plugin <dir>`, `--spec <file>`, `--out <dir>`, `--json`, `--keep-home`, `--keep-on-failure`, `--max-parallel N`, `--no-sweep` |
 | `install-browser` | Install Playwright Chromium (uses `playwright-core`'s CLI; no extra `playwright` package) |
 | `init --dir <dir>` | Generate `e2e.config.mjs` + `e2e/e2e.spec.mjs` skeleton |
 | `mock-server` | Start the bundled OpenAI-compatible mock server |
 | `print-skill` | Print the bundled author skill |
 | `install-skill --dir <dir>` | Copy the skill into your project |
 
-Exit codes: `0` = PASS, `1` = FAIL, `2` = usage error.
+Exit codes: `0` = PASS (or `--help`), `1` = test failure or runtime/config error (including unknown subcommands), `2` = invalid `--max-parallel` value.
 
 ## `e2e.config.mjs`
 

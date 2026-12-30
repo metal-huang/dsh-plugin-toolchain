@@ -45,7 +45,7 @@ export const TOOLCHAIN_PACKAGES = Object.freeze([
     layer: 'L0',
     tier: 'entry',
     bundled: true,
-    invoke: 'dsh plugin add dsh-plugin-toolchain',
+    invoke: 'dsh plugin --profile web add dsh-plugin-toolchain',
     summary:
       'Unified DSH plugin entry: native SkillProvider, 5 read-only Agent tools, tier bootstrapper, and lightweight CLI.',
     summaryZh:
@@ -204,7 +204,7 @@ export const TOOLCHAIN_TIERS = Object.freeze({
     id: 'host',
     layerScope: ['L0', 'L1'],
     installTarget: 'dsh-profile',
-    installCommand: 'dsh plugin add dsh-plugin-toolchain',
+    installCommand: 'dsh plugin --profile web add dsh-plugin-toolchain',
     packages: Object.freeze(['dsh-plugin-toolchain']),
     externalPackages: Object.freeze([]),
     summary:

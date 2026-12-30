@@ -20,7 +20,7 @@ npx dsh-plugin-compat check
 ```text
 compat check:
   DSH version = 0.2.2-rc.5   engines.dsh=>=0.2.2-rc.5
-  testedOn    = 0.2.2-rc.5, 0.2.3-alpha.2
+  testedOn    = 0.2.2-rc.5, 0.2.3-alpha.2, 0.3.0-rc.4
   verdict     = OK
   self-test   = ok (dump-config ok)
 
@@ -33,7 +33,7 @@ compat check:
 npm i -D dsh-plugin-compat
 ```
 
-**Node >= 22.15.0**。凡是会调 `dsh` 命令的能力都需要已安装的 DSH 运行时（`engines.dsh`：`>=0.2.2-rc.5`，实测于 `0.2.2-rc.5` 与 `0.2.3-alpha.2`）。
+**Node >= 22.15.0**。凡是会调 `dsh` 命令的能力都需要已安装的 DSH 运行时（`engines.dsh`：`>=0.2.2-rc.5`，实测于 `0.2.2-rc.5`、`0.2.3-alpha.2` 与 `0.3.0-rc.4`）。
 
 ## 快速开始
 

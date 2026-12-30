@@ -69,7 +69,7 @@ dsh-plugin-repro --help
 
 | 文件 | 何时产出 | 内容 |
 |---|---|---|
-| `manifest.json` | 总是 | `tool`、`toolVersion`（本包自身版本，读自己的 `package.json`）、`createdAt`、`node`、`platform`、`arch`、`cwd`、`gitHead`、`gitHeadNote`、`note`；给了 `--dsh` 时还有 `dsh: { cli, version, ok }`。 |
+| `manifest.json` | 总是 | `tool`、`toolVersion`（本包自身版本，读自己的 `package.json`）、`createdAt`、`node`、`platform`、`arch`、`cwd`、`gitHead`、可选 `gitHeadNote`（`gitHead` 为 `null` 时写出）、可选 `note`（仅传 `--note` / `note` 时才存在）；给了 `--dsh` 时还有 `dsh: { cli, version, ok }`。 |
 | `env.json` | 总是 | `DSH_CLI`（`--dsh` 或环境变量 `DSH_CLI`）、`DSH_E2E_HOME`、`cwd`。 |
 | `plugin.package.json` | 给了 `--plugin` 且其下有 `package.json` | 插件清单，按 JSON 解析后重新序列化（解析失败则按字符串写出）。两种情况都会过脱敏。 |
 | `profile-checks.json` | 给了 `--profile-dir` | `runFileChecks(profileDir, { plugin: null })` 的结果——查全部已声明依赖，不只一个。抛错时写 `{ error: "…" }`。 |
@@ -110,7 +110,7 @@ console.log(redact({ apiKey: 'abc', tokens: 42 })) // { apiKey: '***', tokens: 4
 | `authorization: …`（且后面不是 `Basic`/`Bearer`） | `authorization: ***` |
 | `token` / `secret` / `password` / `passwd` / `apiKey` / `openaiKey` / `accessToken` / `refreshToken` 后接 `:` 或 `=` | 值换成 `***` |
 
-对象里，键名**精确**（忽略大小写）等于 `authorization`、`token`、`access_token`、`refresh_token`、`api_key`、`openai_key`、`secret`、`client_secret`、`password`、`passwd`、`pwd`、`cookie`、`credential`、`private_key` 时，整值换成 `***`。匹配是锚定的，所以 `tokens`、`maxTokens`、`prompt_tokens`、`tokenCount` 这类计数不会被误伤。
+对象里，键名（忽略大小写）匹配 `authorization`、`token`、`access_token`、`refresh_token`、`api_key`、`openai_key`、`secret`、`client_secret`、`password`、`passwd`、`pwd`、`cookie`、`credential`、`private_key`——以及对应的连字符（如 `api-key`、`access-token`、`client-secret`、`private-key`）和无分隔符（如 `apiKey`、`accessToken`）变体——时，整值换成 `***`。匹配是锚定的，所以 `tokens`、`maxTokens`、`prompt_tokens`、`tokenCount` 这类计数不会被误伤。
 
 ## 退出码
 

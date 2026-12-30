@@ -11,7 +11,7 @@
 
 ## Quick Commands
 
-- Install inside DSH (`host` tier, pure JS, zero Playwright/browser deps): `dsh plugin add dsh-plugin-toolchain`
+- Install inside DSH (`host` tier, pure JS, zero Playwright/browser deps): `dsh plugin --profile web add dsh-plugin-toolchain` (`web` profile for `dsh web`; for Desktop, install via the Desktop Plugin Manager UI)
 - Zero-execution pre-install audit: `npx dsh-plugin-toolchain audit <npm-package-spec> --deps-tree`
 - Bootstrap pure-Node test tier: `npx dsh-plugin-toolchain init --dir . --profile minimal`
 - Bootstrap browser E2E + paired A/B benchmark tier: `npx dsh-plugin-toolchain init --dir . --profile e2e`

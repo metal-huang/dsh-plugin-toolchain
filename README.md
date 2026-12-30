@@ -16,10 +16,10 @@ You only need to remember one package name: **`dsh-plugin-toolchain`**. It acts 
 ### 1. Inside DSH (`host` tier — end users & plugin authors)
 
 ```bash
-dsh plugin add dsh-plugin-toolchain@latest
+dsh plugin --profile web add dsh-plugin-toolchain@latest
 ```
 
-Adds the bundled `dsh-plugin-toolchain` skill and 5 strictly read-only Agent tools (`dsh_toolchain_audit_package`, `dsh_toolchain_diagnose`, `dsh_toolchain_publish_check`, `dsh_toolchain_compat`, `dsh_toolchain_preflight`) with zero Playwright/browser dependencies and zero install scripts. Use `@latest` to avoid stale npm/npx cache hits on upgrades.
+Installs into the `web` profile (used by `dsh web`; for Desktop, install via the Desktop app's Plugin Manager UI). Adds the bundled `dsh-plugin-toolchain` skill and 5 strictly read-only Agent tools (`dsh_toolchain_audit_package`, `dsh_toolchain_diagnose`, `dsh_toolchain_publish_check`, `dsh_toolchain_compat`, `dsh_toolchain_preflight`) with zero Playwright/browser dependencies and zero install scripts. Use `@latest` to avoid stale npm/npx cache hits on upgrades.
 
 ### 2. Pre-Install Offline Security Audit (zero execution)
 
@@ -54,7 +54,7 @@ npx dsh-plugin-toolchain tiers
 
 | Package | What it does |
 |---|---|
-| **[dsh-plugin-toolchain](./packages/dsh-plugin-toolchain)** | Pure-JS DSH plugin entry (`dsh plugin add dsh-plugin-toolchain`): native `SkillProvider`, 5 read-only Agent tools, `minimal`/`e2e` workspace bootstrapper, and unified CLI. Zero heavy deps. |
+| **[dsh-plugin-toolchain](./packages/dsh-plugin-toolchain)** | Pure-JS DSH plugin entry (`dsh plugin --profile web add dsh-plugin-toolchain`): native `SkillProvider`, 5 read-only Agent tools, `minimal`/`e2e` workspace bootstrapper, and unified CLI. Zero heavy deps. |
 
 ### L1 — Static & Security Checks (bundled with `dsh-plugin-toolchain`)
 
@@ -161,7 +161,7 @@ pnpm run publish:packages  # real publish, dependency order, stops on first fail
 
 - **Is `dsh-plugin-toolchain` a local C/C++/Rust/Go compiler or SDK manager?**
   No. Despite the word "toolchain", this repository is exclusively for developing, auditing, testing, and benchmarking **DeepSeek Harness (DSH) JavaScript/TypeScript plugins** (Node >= 22.15.0).
-- **Does `dsh plugin add dsh-plugin-toolchain` install Playwright or a browser?**
+- **Does `dsh plugin --profile web add dsh-plugin-toolchain` install Playwright or a browser?**
   No. The `host` tier installs only `dsh-plugin-toolchain` plus its 5 pure-JS L1 sibling packages — zero browser downloads, zero Playwright binaries, and zero install scripts. Browser E2E (`e2e` tier) is strictly opt-in per plugin repository.
 - **Can I inspect a third-party DSH plugin before installing it?**
   Yes. Run `npx dsh-plugin-toolchain audit <npm-package-spec> --deps-tree` (or invoke the `dsh_toolchain_audit_package` tool inside DSH) to unpack and inspect tarballs in pure Node without executing any lifecycle scripts.

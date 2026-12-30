@@ -63,17 +63,20 @@ release check: packages/my-plugin
 
 | 命令 | 作用 |
 |---|---|
-| `check --dir <dir>` | 对 `<dir>` 跑检查 |
+| `check --dir <dir> [--json] [--pack]` | 对 `<dir>` 跑发布契约与离线安全体检 |
+| `audit <npm-spec \| --dir <dir>> [--deps-tree] [--json] [--registry <url>]` | 零执行离线安全与发布验货（支持远程 npm 包或本地目录，可选递归传递依赖安装钩子扫描） |
 
-`check` **不能省**——省掉是用法错误（退出 `2`）。
+必须提供子命令（`check` 或 `audit`）——省略或传未知子命令都会退出 `2`。
 
 ### 选项
 
 | 选项 | 默认值 | 含义 |
 |---|---|---|
-| `--dir <dir>` | `.` | 要检查的包目录。必须是**独立的两个 token**：`--dir path`，不是 `--dir=path` |
-| `--json` | 关 | 打印完整的 `{ dir, checks, errors, warnings }` 对象 |
-| `--pack` | 关 | 额外跑 `npm pack --dry-run --json`，校验入口目标是否真进了 tarball |
+| `--dir <dir>` | `.`（`check`）/ 无（`audit`） | 要检查的包目录。同时支持 `--dir <dir>` 与 `--dir=<dir>`；缺值退出 `2` |
+| `--json` | 关 | 布尔开关；打印完整 JSON 报告（`check` 为 `{ dir, checks, errors, warnings, security }`，`audit` 为 `{ mode, ..., publish, security, transitiveInstallScripts }`） |
+| `--pack` | 关 | 布尔开关（`check`）；额外跑 `npm pack --dry-run --json`，校验入口目标是否真进了 tarball |
+| `--deps-tree` | 关 | 布尔开关（`audit`）；通过 npm registry 元数据递归扫描传递依赖的安装钩子（零执行） |
+| `--registry <url>` | `https://registry.npmjs.org` | `audit` 使用的 registry 基址（支持 `--registry <url>` 与 `--registry=<url>`） |
 | `--help`、`-h` | — | 打印用法并退出 `0` |
 
 ### 退出码
@@ -81,22 +84,42 @@ release check: packages/my-plugin
 | 码 | 含义 |
 |---|---|
 | `0` | 无错误（允许有警告） |
-| `1` | 至少一个错误 |
-| `2` | 用法错误：缺/未知子命令、`--dir` 缺值 |
+| `1` | 至少一个错误，或 `audit` 执行失败 |
+| `2` | 用法错误：缺/未知子命令、`--dir` 缺值、或 `audit` 未提供 `<npm-spec>` / `--dir` |
 
 ### 编程接口
 
 ```js
-import { checkPublish, entriesMissingFromTarball, expandGlob } from 'dsh-plugin-publish-check'
+import {
+  checkPublish,
+  auditNpmPackage,
+  inspectPackageSecurity,
+  inspectTransitiveInstallScripts,
+  entriesMissingFromTarball,
+  expandGlob,
+} from 'dsh-plugin-publish-check'
 
-const r = checkPublish('packages/my-plugin', { pack: true })
+const r = checkPublish('packages/my-plugin', { pack: true, security: true })
 ```
 
 | 导出 | 签名 | 返回 |
 |---|---|---|
-| `checkPublish` | `checkPublish(dir, { pack = false })` | `{ dir, checks, errors, warnings }` |
+| `checkPublish` | `checkPublish(dir, { pack = false, security = true, isExtractedTarball = false } = {})` | `{ dir, checks, errors, warnings, security }`（`security: false` 或缺少 `package.json` 时 `security` 为 `null`） |
+| `auditNpmPackage` | `auditNpmPackage(spec, { registryUrl?, checkDepsTree?, timeoutMs?, fetchImpl? } = {})` | 零执行远程 npm tarball 离线验货报告（含 `publish`、`security`、`transitiveInstallScripts` 等） |
+| `inspectPackageSecurity` | `inspectPackageSecurity(dir, { isExtractedTarball = false, packedPaths = null } = {})` | 离线安全报告（二进制魔数、改后缀伪装二进制、wasm、可执行脚本、安装钩子、`node_modules` 夹带与风险等级） |
+| `inspectTransitiveInstallScripts` | `inspectTransitiveInstallScripts(pkg, { registryUrl?, maxDepth?, maxPackages?, concurrency?, timeoutMs?, fetchImpl? } = {})` | 经由 registry packument 递归静态扫描传递依赖安装钩子 |
+| `inspectFileMagic` | `inspectFileMagic(filePath)` | 按魔数识别二进制 / 脚本 / wasm 类型 |
+| `extractTarballSafe` | `extractTarballSafe(tgzBuf, destDir)` | 纯 Node 安全解包 `.tgz`（防护路径穿越与符号链接） |
+| `parseNpmSpec` | `parseNpmSpec(spec)` | 解析 `<name>[@<range-or-tag>]` |
+| `resolveVersionFromPackument` | `resolveVersionFromPackument(packument, rangeOrTag)` | 从 npm packument 解析目标版本元数据 |
+| `satisfiesSemver` | `satisfiesSemver(version, range)` | 轻量 semver 范围匹配 |
 | `entriesMissingFromTarball` | `entriesMissingFromTarball(targets, packedPaths, dir?)` | `[[label, missingPath], …]` |
 | `expandGlob` | `expandGlob(dir, pattern)` | 匹配该模式的相对路径（正斜杠） |
+| `findSecondaryRootReadmes` | `findSecondaryRootReadmes(names)` | 识别包根副 README 文件名（如 `README.zh-CN.md`） |
+| `binEntries` | `binEntries(pkg)` | 归一化 `[name, path]` 形式的 `bin` 条目 |
+| `checkBinContracts` | `checkBinContracts(dir, pkg, add)` | 校验跨平台 `bin` 路径与 shebang 契约 |
+
+另导出常量：`DEFAULT_NPM_REGISTRY`、`HIGH_RISK_NATIVE_DEPS`、`MEDIUM_RISK_EXACT_DEPS`、`MEDIUM_RISK_PREFIX_DEPS`。
 
 `checks` 是 `{ status, name, detail, fix }` 数组，`status` 取 `'ok' | 'warn' | 'error'`。`errors` / `warnings` 里只有检查项的**名字**。
 
@@ -177,7 +200,7 @@ const r = checkPublish('packages/my-plugin', { pack: true })
 
 - `--pack` 需要 `PATH` 上有可用的 `npm`；检查通过 `shell: true` 调外部命令。
 - `--pack` 只做 **dry run**——不往 registry 写任何东西，也不留下 tarball。
-- `--dir` 与 `--pack` 都是按位置从 `argv` 里读的；`--dir=value` 不被识别，会静默退回当前目录。务必用 `--dir <dir>` 两个 token。
+- `--dir` 同时支持 `--dir <dir>` 与 `--dir=<dir>`（缺值退出 `2`）；`--pack`、`--json`、`--deps-tree` 均为布尔开关（`args.includes(...)`）。
 - 警告永远不会让构建失败。需要严格门禁时，用 API 判 `errors.length`，或解析 `--json`。
 - 没有 `package.json` 时只报一条 `package.json` 错误并提前结束。
 

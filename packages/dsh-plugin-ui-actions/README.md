@@ -45,7 +45,7 @@ await dismissOnboarding(page) // first-run "preview build" notice, if present
 await enableSetting(page, 'my-plugin.enabled', '1') // plugins often store flags in localStorage
 await page.reload()
 
-if (!(await smoke('data-my-plugin'))) throw new Error('plugin did not mount')
+if (!(await smoke(page, 'data-my-plugin'))) throw new Error('plugin did not mount')
 
 await typeDraft(page, 'hello from a test')
 await clickAttr(page, 'data-my-plugin')
@@ -95,7 +95,7 @@ All 14 exports. `page` is a Playwright `Page` unless stated otherwise.
 | `pixelThreshold` | `0.1` | `pixelmatch` per-pixel color threshold. |
 | `maxDiffRatio` | `0.002` | Allowed differing-pixel **ratio** — 0.2% of the image. |
 
-Returns `{ status: 'created', file }` on first run, `{ status: 'match', file, diffPixels, diffRatio }` within tolerance, or `{ status: 'diff', file, diffFile?, diffPixels?, diffRatio?, reason? }` — a `.diff.png` is written next to the golden, and a size mismatch short-circuits to `status: 'diff'` with a `reason`. The tolerance is **inclusive**: at 100×100 (10,000 px) with the default `0.002`, 20 differing pixels is `match` (ratio `0.002`) and 21 is `diff` (ratio `0.0021`) — both verified.
+Returns `{ status: 'created', file }` on first run, `{ status: 'match', file, diffPixels, diffRatio }` within tolerance, or `{ status: 'diff', file, diffFile?, diffPixels?, diffRatio?, reason? }` — a `.diff.png` is written next to the golden, and a size mismatch short-circuits to `status: 'diff'` with a `reason`. The tolerance is **inclusive**: at 100×100 (10,000 px) with the default `0.002`, 20 differing pixels is `match` (ratio `0.002`) and 21 is `diff` (ratio `0.0021`).
 
 ### `goldenAria(page, name, opts)`
 
@@ -107,7 +107,7 @@ Returns `{ status: 'created', file }` on first run, `{ status: 'match', file, di
 
 Snapshots are normalized first (trim each line, collapse whitespace, drop empty lines). Returns `{ status: 'created' | 'updated' | 'match' | 'diff', file, diffLines? }`; on `diff` the new snapshot is written to `<name>.aria.diff.txt`. Set `GOLDEN_UPDATE=1` to rewrite the baseline (status `updated`).
 
-`diffLines` is a **multiset difference**, so one changed line counts as **2** (one line missing from the baseline, one extra in the new snapshot). With the default floor of 3, that single edit still passes as `match`; verified alongside a 200-line rewrite, which reported `diffLines: 202` and `status: 'diff'`.
+`diffLines` is a **multiset difference**, so one changed line counts as **2** (one line missing from the baseline, one extra in the new snapshot). With the default floor of 3, that single edit still passes as `match`; for example, a 200-line baseline with 101 lines replaced yields `diffLines: 202` and `status: 'diff'`.
 
 ### `rects` return value
 

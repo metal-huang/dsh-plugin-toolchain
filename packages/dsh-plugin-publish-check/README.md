@@ -63,17 +63,20 @@ Each line is one check: `✓` ok, `⚠` warning, `✗` error. Errors carry a `�
 
 | Command | What it does |
 |---|---|
-| `check --dir <dir>` | Run the checks against `<dir>` |
+| `check --dir <dir> [--json] [--pack]` | Run publish-readiness and offline security checks against `<dir>` |
+| `audit <npm-spec \| --dir <dir>> [--deps-tree] [--json] [--registry <url>]` | Zero-execution offline security & publish audit of a remote npm package tarball or local directory, with optional transitive install-script scan |
 
-`check` is **required** — omitting it is a usage error (exit `2`).
+A subcommand (`check` or `audit`) is **required** — omitting it or passing an unknown subcommand exits `2`.
 
 ### Options
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--dir <dir>` | `.` | Package directory to inspect. Must be a **separate token**: `--dir path`, not `--dir=path` |
-| `--json` | off | Print the full `{ dir, checks, errors, warnings }` object |
-| `--pack` | off | Also run `npm pack --dry-run --json` and verify entry targets landed in the tarball |
+| `--dir <dir>` | `.` (`check`) / none (`audit`) | Package directory to inspect. Accepts both `--dir <dir>` and `--dir=<dir>`; missing value exits `2` |
+| `--json` | off | Boolean flag; prints the full JSON report (`{ dir, checks, errors, warnings, security }` for `check`, or `{ mode, ..., publish, security, transitiveInstallScripts }` for `audit`) |
+| `--pack` | off | Boolean flag (`check`); also runs `npm pack --dry-run --json` and verifies entry targets landed in the tarball |
+| `--deps-tree` | off | Boolean flag (`audit`); recursively inspects transitive dependency install scripts via npm registry metadata (zero execution) |
+| `--registry <url>` | `https://registry.npmjs.org` | Registry base URL used by `audit` (supports `--registry <url>` and `--registry=<url>`) |
 | `--help`, `-h` | — | Print usage and exit `0` |
 
 ### Exit codes
@@ -81,22 +84,42 @@ Each line is one check: `✓` ok, `⚠` warning, `✗` error. Errors carry a `�
 | Code | Meaning |
 |---|---|
 | `0` | No errors (warnings allowed) |
-| `1` | At least one error |
-| `2` | Usage error: missing/unknown subcommand, `--dir` missing its value |
+| `1` | At least one error, or `audit` failed |
+| `2` | Usage error: missing/unknown subcommand, `--dir` missing its value, or `audit` missing `<npm-spec>` / `--dir` |
 
 ### Programmatic API
 
 ```js
-import { checkPublish, entriesMissingFromTarball, expandGlob } from 'dsh-plugin-publish-check'
+import {
+  checkPublish,
+  auditNpmPackage,
+  inspectPackageSecurity,
+  inspectTransitiveInstallScripts,
+  entriesMissingFromTarball,
+  expandGlob,
+} from 'dsh-plugin-publish-check'
 
-const r = checkPublish('packages/my-plugin', { pack: true })
+const r = checkPublish('packages/my-plugin', { pack: true, security: true })
 ```
 
 | Export | Signature | Returns |
 |---|---|---|
-| `checkPublish` | `checkPublish(dir, { pack = false })` | `{ dir, checks, errors, warnings }` |
+| `checkPublish` | `checkPublish(dir, { pack = false, security = true, isExtractedTarball = false } = {})` | `{ dir, checks, errors, warnings, security }` (`security` is `null` when `security: false` or `package.json` is missing) |
+| `auditNpmPackage` | `auditNpmPackage(spec, { registryUrl?, checkDepsTree?, timeoutMs?, fetchImpl? } = {})` | Zero-execution remote npm tarball audit (`{ name, version, tarballUrl, unpackedBytes, publish, security, transitiveInstallScripts, ... }`) |
+| `inspectPackageSecurity` | `inspectPackageSecurity(dir, { isExtractedTarball = false, packedPaths = null } = {})` | Offline security report (binary magic bytes, disguised binaries, wasm, executable scripts, install hooks, `node_modules` leak, risk level) |
+| `inspectTransitiveInstallScripts` | `inspectTransitiveInstallScripts(pkg, { registryUrl?, maxDepth?, maxPackages?, concurrency?, timeoutMs?, fetchImpl? } = {})` | Recursive static scan of transitive dependency install scripts via registry packuments |
+| `inspectFileMagic` | `inspectFileMagic(filePath)` | Magic-byte classification for binaries/scripts/wasm |
+| `extractTarballSafe` | `extractTarballSafe(tgzBuf, destDir)` | Safe pure-Node `.tgz` extraction guarding against path traversal and symlinks |
+| `parseNpmSpec` | `parseNpmSpec(spec)` | Parses `<name>[@<range-or-tag>]` |
+| `resolveVersionFromPackument` | `resolveVersionFromPackument(packument, rangeOrTag)` | Resolves target version metadata from an npm packument |
+| `satisfiesSemver` | `satisfiesSemver(version, range)` | Lightweight semver range check |
 | `entriesMissingFromTarball` | `entriesMissingFromTarball(targets, packedPaths, dir?)` | `[[label, missingPath], …]` |
 | `expandGlob` | `expandGlob(dir, pattern)` | Relative paths (forward slashes) matching the pattern |
+| `findSecondaryRootReadmes` | `findSecondaryRootReadmes(names)` | Secondary root README filenames (e.g. `README.zh-CN.md`) |
+| `binEntries` | `binEntries(pkg)` | Normalized `[name, path]` bin entries |
+| `checkBinContracts` | `checkBinContracts(dir, pkg, add)` | Validates cross-platform `bin` path & shebang contracts |
+
+Also exported constants: `DEFAULT_NPM_REGISTRY`, `HIGH_RISK_NATIVE_DEPS`, `MEDIUM_RISK_EXACT_DEPS`, `MEDIUM_RISK_PREFIX_DEPS`.
 
 `checks` is an array of `{ status, name, detail, fix }` where `status` is `'ok' | 'warn' | 'error'`. `errors` and `warnings` are arrays of check **names** only.
 
@@ -179,7 +202,7 @@ Without `--pack` that defect is invisible. Use `--pack` in CI before publishing.
 
 - Requires a working `npm` on `PATH` for `--pack`; the check shells out with `shell: true`.
 - `--pack` only does a **dry run** — nothing is written to the registry and no tarball is kept.
-- Both `--dir` and `--pack` are read positionally from `argv`; `--dir=value` is not recognised and silently falls back to the current directory. Always pass `--dir <dir>` as two tokens.
+- `--dir` accepts both `--dir <dir>` and `--dir=<dir>` (a missing value exits `2`); `--pack`, `--json`, and `--deps-tree` are boolean flags (`args.includes(...)`).
 - Warnings never fail the build. If you need a strict gate, check `errors.length` via the API or parse `--json`.
 - A missing `package.json` produces a single `package.json` error and stops early.
 

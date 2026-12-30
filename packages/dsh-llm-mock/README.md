@@ -52,14 +52,19 @@ Point a DSH profile's provider at `mock.url` and every chat completion is answer
 
 ## Running it standalone
 
-The package root exports `startMockServer`; `src/index.mjs` also runs as a script. When executed directly it starts a server from the environment and prints one line of JSON, which is convenient for CI wrappers:
+The package declares a `dsh-llm-mock` `bin` entry pointing to `src/index.mjs`, so you can run it directly with `npx` (or via `node ./node_modules/dsh-llm-mock/src/index.mjs`). When executed directly it reads configuration from environment variables and prints one line of JSON when ready, which is convenient for CI wrappers:
 
 ```bash
-MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
-# {"t":"ready","url":"http://127.0.0.1:8123/v1","port":8123}
-```
+# show usage and supported environment variables (exits 0 without binding a port)
+npx dsh-llm-mock --help
 
-> ⚠️ **`npx dsh-llm-mock` does not work in this version** — `package.json` declares no `bin` entry, so npm has nothing to execute. Use the programmatic import, or the `node ./node_modules/...` form above. (`npx` would start working the moment a `bin` field is added.)
+# start the server directly via npx
+MOCK_PORT=8123 npx dsh-llm-mock
+# {"t":"ready","url":"http://127.0.0.1:8123/v1","port":8123}
+
+# or execute the module directly with Node
+MOCK_PORT=8123 node ./node_modules/dsh-llm-mock/src/index.mjs
+```
 
 ## API
 
