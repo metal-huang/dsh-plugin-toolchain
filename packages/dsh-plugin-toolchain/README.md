@@ -9,7 +9,7 @@ Designed to complement — never replace — DSH official Create Mode (`dsh-doc`
 - **After creating**: losslessly `graduate` Create Mode prototypes from `.dsh-created-plugins/<id>` into standalone engineering repos, or `create` new DSH 0.3 repos (`host-tool` / `ui-panel` / `fullstack`).
 - **Before publishing**: isolated `verify` (V0 static, V1 unit, V2 one-shot worker load probe), paired A/B benchmarks, and release gates.
 
-Installing it inside DSH adds zero browser binaries, zero Playwright dependencies, and zero install scripts (only 6 pure-JS sibling packages from this repository; `client.js` is < 8 KiB gzipped with zero runtime imports of DSH UI primitives).
+Installing it inside DSH adds zero browser binaries, zero Playwright dependencies, and zero install scripts (only 6 pure-JS sibling packages from this repository; `client.js` is < 10 KiB gzipped with zero runtime imports of DSH UI primitives).
 
 ## Four-Layer Architecture & Three Installation Tiers
 
@@ -34,7 +34,7 @@ Installing it inside DSH adds zero browser binaries, zero Playwright dependencie
 dsh plugin --profile web add dsh-plugin-toolchain
 ```
 
-Installs into the `web` profile (for `dsh web`; for Desktop, install via the Desktop app's Plugin Manager UI). Compatible with DSH `0.2.x` and `0.3.x` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` services attach independently via `ctx.inject`.
+Installs into the `web` profile (for `dsh web`; for Desktop, install via the Desktop app's Plugin Manager UI). Compatible with DSH `0.2.x`, `0.3.x`, and `0.4.0-rc.1` (`engines.dsh: >=0.2.2-rc.5`): top-level `inject` is empty (`[]`) and optional `skills` / `tools` / `connection` services attach independently via `ctx.inject`.
 
 ### 2. Audit a Third-Party Plugin Before Installing (Zero Execution)
 

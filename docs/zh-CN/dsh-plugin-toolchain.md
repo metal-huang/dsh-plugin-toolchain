@@ -9,7 +9,7 @@
 - **创造之后**：用 `graduate` 把官方创造模式在 `.dsh-created-plugins/<id>` 生成的原型无损导出为独立工程，或用 `create` 从空目录一键生成 3 套 DSH 0.3 合规模板；
 - **发布之前**：用 `verify` 在一次性隔离 Worker 里跑通静态检查、单测与插件加载探针，配合压测和发版门禁。
 
-在 DSH 宿主内安装它零浏览器二进制、零 Playwright 重依赖、零安装期脚本（仅依赖同仓 6 个纯 JS 轻量子包；`client.js` gzip 不足 8 KiB 且零官方 Client 内部包运行时依赖）。
+在 DSH 宿主内安装它零浏览器二进制、零 Playwright 重依赖、零安装期脚本（仅依赖同仓 6 个纯 JS 轻量子包；`client.js` gzip 不足 10 KiB 且零官方 Client 内部包运行时依赖）。
 
 ## 四层架构与三档分发
 
@@ -34,7 +34,7 @@
 dsh plugin --profile web add dsh-plugin-toolchain
 ```
 
-安装到 `web` profile（供 `dsh web` 使用；Desktop 桌面版请在桌面端插件管理界面安装）。兼容 DSH `0.2.x` 与 `0.3.x`（`engines.dsh: >=0.2.2-rc.5`）：顶层 `inject = []`，通过独立 `ctx.inject` 按需挂载 `skills` 与 `tools`。
+安装到 `web` profile（供 `dsh web` 使用；Desktop 桌面版请在桌面端插件管理界面安装）。兼容 DSH `0.2.x`、`0.3.x` 与 `0.4.0-rc.1`（`engines.dsh: >=0.2.2-rc.5`）：顶层 `inject = []`，通过独立 `ctx.inject` 按需挂载 `skills`、`tools` 与 `connection`。
 
 ### 2. 安装第三方插件前零执行验货
 
