@@ -54,11 +54,39 @@ import {
   BOOTSTRAP_PROFILES,
   FALLBACK_PACKAGE_VERSIONS,
   applyTierBootstrap,
+  getTierPackageSpec,
+  mergeKeyMap,
   planTierBootstrap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
+  resolveEffectiveE2eConfigName,
   resolveToolchainPackageVersions,
 } from './bootstrap.mjs'
+import { applyCreate, planCreate } from './project/create.mjs'
+import {
+  CREATED_PLUGINS_DIR,
+  applyGraduate,
+  listCreatedPrototypes,
+  planGraduate,
+  resolvePrototypePackageDir,
+} from './project/graduate.mjs'
+import {
+  applyProjectPlan,
+  isCaseInsensitivePlatform,
+  toPublicProjectPlan,
+  validatePackageName,
+} from './project/plan.mjs'
+import {
+  ISOLATION_BOUNDARY_NOTE,
+  VERIFY_STAGES,
+  VERIFY_STATUSES,
+  evaluatePluginDeclaredCompat,
+  planVerification,
+  resolveE2eCliBin,
+} from './verify/plan.mjs'
+import { runVerify } from './verify/coordinator.mjs'
+import { createToolchainService } from './services/toolchain-service.mjs'
+import { CONNECTION_ROUTES, registerConnectionRoutes } from './adapters/connection.mjs'
 import { collectRepro, redact } from 'dsh-plugin-repro'
 
 export const name = 'dsh-plugin-toolchain'
@@ -73,8 +101,79 @@ function attachOptionalService(ctx, serviceName, mount) {
   if (ctx[serviceName]) mount(ctx)
 }
 
+function isValidWorkspaceDirPath(value) {
+  return typeof value === 'string' && value.trim().length > 0 && isFullAbsolutePath(value)
+}
+
+function collectEnvResourceDirs(envs, envId) {
+  if (typeof envs.get !== 'function') return []
+  try {
+    const resources = envs.get(envId)?.resources
+    if (!Array.isArray(resources)) return []
+    const dirs = []
+    for (const res of resources) {
+      try {
+        if (res?.kind === 'dir' && isValidWorkspaceDirPath(res.path)) dirs.push(res.path)
+      } catch {}
+    }
+    return dirs
+  } catch {
+    return []
+  }
+}
+
+function readEnvMainDirectory(envs, envId) {
+  if (typeof envs.mainDirectory !== 'function') return []
+  try {
+    const mainDir = envs.mainDirectory(envId)
+    return isValidWorkspaceDirPath(mainDir) ? [mainDir] : []
+  } catch {
+    return []
+  }
+}
+
+function extractWorkspaceDirs(reg, ws) {
+  try {
+    const rawEnvId = ws?.defaultEnvironmentId
+    const envId = typeof rawEnvId === 'string' && rawEnvId.trim() ? rawEnvId.trim() : ''
+    const envs = reg?.environments
+    if (envId && envs) {
+      const resourceDirs = collectEnvResourceDirs(envs, envId)
+      const envDirs = resourceDirs.length > 0 ? resourceDirs : readEnvMainDirectory(envs, envId)
+      if (envDirs.length > 0) return envDirs
+    }
+    const legacy = ws?.path
+    return isValidWorkspaceDirPath(legacy) ? [legacy] : []
+  } catch {
+    return []
+  }
+}
+
+function readAuthorizedWorkspacePaths(scope) {
+  const dirs = []
+  const seen = new Set()
+  const foldCase = isCaseInsensitivePlatform()
+  const addDir = (p) => {
+    if (!isValidWorkspaceDirPath(p)) return
+    const key = foldCase ? p.toLowerCase() : p
+    if (seen.has(key)) return
+    seen.add(key)
+    dirs.push(p)
+  }
+  try {
+    const reg = typeof scope?.get === 'function' ? scope.get('workspaceRegistry') : null
+    if (reg && typeof reg.list === 'function') {
+      const list = reg.list() || []
+      for (const ws of list) {
+        for (const d of extractWorkspaceDirs(reg, ws)) addDir(d)
+      }
+    }
+  } catch {}
+  return dirs
+}
+
 /**
- * Mount the bundled SkillProvider and 5 read-only Agent tools when their services exist.
+ * Mount the bundled SkillProvider, 7 read-only Agent tools, and Plugins-page Connection routes.
  * Returns void at the top level while child ctx.inject callbacks return idempotent disposers.
  */
 export function apply(ctx, config = {}) {
@@ -94,6 +193,23 @@ export function apply(ctx, config = {}) {
 
   if (cfg.tools !== false) {
     attachOptionalService(ctx, 'tools', (scope) => registerToolchainTools(scope))
+  }
+
+  if (cfg.ui !== false && cfg.connection !== false) {
+    attachOptionalService(ctx, 'connection', (scope) => {
+      const allowedWorkspaces = Array.isArray(cfg.allowedWorkspaces) ? cfg.allowedWorkspaces : []
+      const profileDir =
+        typeof cfg.profileDir === 'string' && cfg.profileDir.trim()
+          ? cfg.profileDir.trim()
+          : process.env.DSH_PROFILE_DIR || null
+      const service = createToolchainService({
+        allowedWorkspaces,
+        profileDir,
+        dshCli: typeof cfg.dshCli === 'string' ? cfg.dshCli : null,
+        getAuthorizedWorkspaces: () => readAuthorizedWorkspacePaths(scope),
+      })
+      return registerConnectionRoutes(scope, service)
+    })
   }
 }
 
@@ -139,11 +255,34 @@ export {
   formatTiersSummary,
   BOOTSTRAP_PROFILES,
   FALLBACK_PACKAGE_VERSIONS,
+  getTierPackageSpec,
+  mergeKeyMap,
   planTierBootstrap,
   applyTierBootstrap,
   renderMinimalE2eConfig,
   renderMinimalE2eSpec,
+  resolveEffectiveE2eConfigName,
   resolveToolchainPackageVersions,
+  planCreate,
+  applyCreate,
+  CREATED_PLUGINS_DIR,
+  listCreatedPrototypes,
+  planGraduate,
+  applyGraduate,
+  resolvePrototypePackageDir,
+  applyProjectPlan,
+  toPublicProjectPlan,
+  validatePackageName,
+  ISOLATION_BOUNDARY_NOTE,
+  VERIFY_STAGES,
+  VERIFY_STATUSES,
+  evaluatePluginDeclaredCompat,
+  planVerification,
+  resolveE2eCliBin,
+  runVerify,
+  createToolchainService,
+  CONNECTION_ROUTES,
+  registerConnectionRoutes,
   collectRepro,
   redact,
 }

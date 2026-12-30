@@ -1,4 +1,4 @@
-// 5 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
+// 7 个只读 DSH Agent 工具：严守只读边界、诚实并发分级、异步取消/超时控制与严格 DSH JSON Schema 契约。
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,6 +21,7 @@ import {
   summarizeSecurityReport,
   validateAuditRegistryUrl,
 } from './audit-tool.mjs'
+import { PLAN_TOOL_OUTPUT_SCHEMAS, buildPlanningToolDefs } from './adapters/plan-tools.mjs'
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
 const PACK_SKIPPED_NOTE =
@@ -182,33 +183,42 @@ export function isFullAbsolutePath(value, platform = process.platform) {
   return trimmed.startsWith('/')
 }
 
+function normalizeRawPathArg(rawValue, platform) {
+  if (typeof rawValue !== 'string' || rawValue.includes('\0') || rawValue.trim().length === 0) {
+    return null
+  }
+  // POSIX 允许合法尾空格目录名：绝对路径保留原始字节不 trim，避免静默切到无空格同名目录。
+  if (platform !== 'win32' && isFullAbsolutePath(rawValue, platform)) return rawValue
+  return rawValue.trim()
+}
+
 function validateBaseCwd(baseCwd, platform) {
   if (baseCwd === null || baseCwd === undefined) return null
-  const trimmed = optionalNonEmpty(baseCwd)
-  if (!trimmed || !isFullAbsolutePath(trimmed, platform)) {
+  const candidate = normalizeRawPathArg(baseCwd, platform)
+  if (!candidate || !isFullAbsolutePath(candidate, platform)) {
     throw new Error(
       `invalid arguments: session cwd must be a full absolute path (got ${JSON.stringify(baseCwd)})`,
     )
   }
-  return trimmed
+  return candidate
 }
 
-function resolveExplicitDir(trimmed, { field, normalizedBase, platform }) {
+function resolveExplicitDir(rawPath, { field, normalizedBase, platform }) {
   const pathMod = platform === 'win32' ? win32 : posix
-  if (platform === 'win32' && WIN32_DRIVE_REL_RE.test(trimmed)) {
+  if (platform === 'win32' && WIN32_DRIVE_REL_RE.test(rawPath)) {
     throw new Error(
-      `invalid arguments: "${field}" must not be a drive-relative path ("${trimmed}")`,
+      `invalid arguments: "${field}" must not be a drive-relative path ("${rawPath}")`,
     )
   }
-  if (isFullAbsolutePath(trimmed, platform)) return pathMod.normalize(trimmed)
-  if (platform === 'win32' && WIN32_ROOT_REL_RE.test(trimmed)) {
+  if (isFullAbsolutePath(rawPath, platform)) return pathMod.normalize(rawPath)
+  if (platform === 'win32' && WIN32_ROOT_REL_RE.test(rawPath)) {
     throw new Error(
-      `invalid arguments: "${field}" must include a drive letter or UNC host on Windows ("${trimmed}")`,
+      `invalid arguments: "${field}" must include a drive letter or UNC host on Windows ("${rawPath}")`,
     )
   }
-  if (normalizedBase) return pathMod.resolve(normalizedBase, trimmed)
+  if (normalizedBase) return pathMod.resolve(normalizedBase, rawPath)
   throw new Error(
-    `invalid arguments: "${field}" is a relative path ("${trimmed}") but no session cwd is available; pass a full absolute path`,
+    `invalid arguments: "${field}" is a relative path ("${rawPath}") but no session cwd is available; pass a full absolute path`,
   )
 }
 
@@ -218,9 +228,9 @@ export function resolveTargetDir(
 ) {
   const normalizedBase = validateBaseCwd(baseCwd, platform)
   if (rawValue !== undefined) {
-    const trimmed = optionalNonEmpty(rawValue)
-    if (!trimmed) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
-    return resolveExplicitDir(trimmed, { field, normalizedBase, platform })
+    const candidate = normalizeRawPathArg(rawValue, platform)
+    if (!candidate) throw new Error(`invalid arguments: "${field}" must be a non-empty path`)
+    return resolveExplicitDir(candidate, { field, normalizedBase, platform })
   }
   if (allowDefault && normalizedBase) {
     return (platform === 'win32' ? win32 : posix).normalize(normalizedBase)
@@ -263,29 +273,46 @@ function firstLineOf(text) {
     .find(Boolean)
 }
 
-function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersion, dump }) {
+function nonProfileDiagnoseResult({
+  resolvedDir,
+  targetPlugin,
+  profPkg,
+  dshVersion,
+  dshVersionHint = null,
+  dump,
+}) {
   const reason = profPkg
     ? 'Not a DSH profile directory (package.json missing dsh.profile)'
     : `Not a DSH profile directory (cannot read ${join(resolvedDir, 'package.json')})`
   const dumpStatus = dump ? 'skipped' : 'not_requested'
   const dumpReason = dump ? 'target is not a valid DSH profile directory' : null
+  const notes = dshVersionHint ? [`dsh-version hint: ${dshVersionHint}`] : []
+  const checks = [
+    {
+      status: 'bad',
+      name: 'dsh.profile',
+      detail: reason,
+      fix: 'Pass a valid DSH profile directory',
+    },
+  ]
+  if (dshVersionHint) {
+    checks.push({
+      status: 'warn',
+      name: 'dsh-version',
+      detail: dshVersionHint,
+      fix: 'Check Node version (^24.22.3 || >=26.13.1) and DSH_CLI path',
+    })
+  }
   return toLosslessJson({
     ok: false,
     isProfileDir: false,
     resolvedDir,
     plugin: targetPlugin,
     issueCount: 1,
-    noteCount: 0,
+    noteCount: notes.length,
     issues: [reason],
-    notes: [],
-    checks: [
-      {
-        status: 'bad',
-        name: 'dsh.profile',
-        detail: reason,
-        fix: 'Pass a valid DSH profile directory',
-      },
-    ],
+    notes,
+    checks,
     dshVersion,
     dumpStatus,
     dumpReason,
@@ -294,16 +321,55 @@ function nonProfileDiagnoseResult({ resolvedDir, targetPlugin, profPkg, dshVersi
   })
 }
 
+const SILENT_EMPTY_EXIT_HINT =
+  'dsh CLI 退出码 0 但无输出——可能原因包括当前 Node 版本未满足 DSH engines.node（^24.22.3 || >=26.13.1）或运行时缺少 import.meta.main 支持（Node 22.18.0+ / 24.2.0+），请核对 Node 版本与 DSH CLI 路径'
+
 async function probeDshVersionAsync(cli, { signal, deadlineMs }) {
   const res = await runAsyncDsh(cli, ['--version'], {
     signal,
     timeoutMs: remainingBudgetMs(deadlineMs, `${cli} --version`),
   })
   const line = firstLineOf(res.stdout)
+  const stderrLine = firstLineOf(res.stderr)
+  const silentEmptyExit = !res.error && res.status === 0 && !line && !stderrLine
   return {
     ok: !res.error && res.status === 0 && Boolean(line),
     version: line || null,
-    stderrLine: firstLineOf(res.stderr) || (res.error ? String(res.error.message) : null),
+    stderrLine: stderrLine || (res.error ? String(res.error.message) : null),
+    hint: silentEmptyExit ? SILENT_EMPTY_EXIT_HINT : null,
+  }
+}
+
+function classifyDumpProbeOutput(dumpRes) {
+  if (dumpRes.error) {
+    const detail = dumpRes.error.message || 'unknown'
+    return {
+      dumpStatus: 'unavailable',
+      dumpReason: `--dump-config unavailable: ${detail}`,
+      dumpWarnings: [`--dump-config unavailable: ${detail}`],
+    }
+  }
+  const stdoutTrim = String(dumpRes.stdout || '').trim()
+  const stderrTrim = String(dumpRes.stderr || '').trim()
+  if (dumpRes.status === 0 && !stdoutTrim && !stderrTrim) {
+    const detail = `--dump-config exited 0 with empty output. ${SILENT_EMPTY_EXIT_HINT}`
+    return { dumpStatus: 'failed', dumpReason: detail, dumpWarnings: [detail] }
+  }
+  const warnings = extractWarnings(dumpRes)
+  if (dumpRes.status !== 0) {
+    const detail =
+      firstLineOf(dumpRes.stderr) || firstLineOf(dumpRes.stdout) || `exit code ${dumpRes.status}`
+    const exitNote = `--dump-config exited with status ${dumpRes.status}: ${detail}`
+    return {
+      dumpStatus: 'failed',
+      dumpReason: exitNote,
+      dumpWarnings: warnings.length ? [exitNote, ...warnings] : [exitNote],
+    }
+  }
+  return {
+    dumpStatus: warnings.length ? 'warnings' : 'ok',
+    dumpReason: warnings.length ? `${warnings.length} warning(s) from --dump-config` : null,
+    dumpWarnings: warnings,
   }
 }
 
@@ -325,36 +391,29 @@ async function runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs }) {
       timeoutMs: remainingBudgetMs(deadlineMs, `${cliInfo.cli} --dump-config`),
     },
   )
-  if (dumpRes.error) {
-    const detail = dumpRes.error.message || 'unknown'
-    return {
-      dumpStatus: 'unavailable',
-      dumpReason: `--dump-config unavailable: ${detail}`,
-      dumpWarnings: [`--dump-config unavailable: ${detail}`],
-    }
-  }
-  const warnings = extractWarnings(dumpRes)
-  if (dumpRes.status !== 0) {
-    const detail =
-      firstLineOf(dumpRes.stderr) || firstLineOf(dumpRes.stdout) || `exit code ${dumpRes.status}`
-    const exitNote = `--dump-config exited with status ${dumpRes.status}: ${detail}`
-    return {
-      dumpStatus: 'failed',
-      dumpReason: exitNote,
-      dumpWarnings: warnings.length ? [exitNote, ...warnings] : [exitNote],
-    }
-  }
-  return {
-    dumpStatus: warnings.length ? 'warnings' : 'ok',
-    dumpReason: warnings.length ? `${warnings.length} warning(s) from --dump-config` : null,
-    dumpWarnings: warnings,
-  }
+  return classifyDumpProbeOutput(dumpRes)
 }
 
-function mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut }) {
+function mergeDiagnoseResult({
+  resolvedDir,
+  targetPlugin,
+  dshVersion,
+  dshVersionHint = null,
+  fileRes,
+  dumpOut,
+}) {
   const checks = normalizeCheckList(fileRes.checks)
   const issues = fileRes.issues.map(String)
   const notes = fileRes.notes.map(String)
+  if (dshVersionHint) {
+    notes.push(`dsh-version hint: ${dshVersionHint}`)
+    checks.push({
+      status: 'warn',
+      name: 'dsh-version',
+      detail: dshVersionHint,
+      fix: 'Check Node version (^24.22.3 || >=26.13.1) and DSH_CLI path',
+    })
+  }
   for (const w of dumpOut.dumpWarnings) {
     issues.push(w)
     checks.push({
@@ -395,12 +454,18 @@ function mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, d
 
 async function resolveDiagnoseCliAndVersion(explicitCli, wantDump, { env, signal, deadlineMs }) {
   if (!explicitCli && !wantDump) {
-    return { cliInfo: { cli: null, found: false, source: 'none' }, dshVersion: null }
+    return {
+      cliInfo: { cli: null, found: false, source: 'none' },
+      dshVersion: null,
+      dshVersionHint: null,
+    }
   }
   const cliInfo = resolveExistingDshCli(explicitCli, { env })
-  if (!cliInfo.found || !cliInfo.cli) return { cliInfo, dshVersion: null }
+  if (!cliInfo.found || !cliInfo.cli) {
+    return { cliInfo, dshVersion: null, dshVersionHint: null }
+  }
   const v = await probeDshVersionAsync(cliInfo.cli, { signal, deadlineMs })
-  return { cliInfo, dshVersion: v.ok ? v.version : null }
+  return { cliInfo, dshVersion: v.ok ? v.version : null, dshVersionHint: v.hint || null }
 }
 
 /** 异步只读诊断目标 DSH profile 目录与插件接线；多步探测共享同一个总超时 deadline。 */
@@ -424,11 +489,15 @@ export async function runDiagnose({
   const targetPlugin = optionalNonEmpty(plugin)
   const wantDump = Boolean(dump)
   const explicitCli = optionalNonEmpty(dshCli)
-  const { cliInfo, dshVersion } = await resolveDiagnoseCliAndVersion(explicitCli, wantDump, {
-    env,
-    signal,
-    deadlineMs,
-  })
+  const { cliInfo, dshVersion, dshVersionHint } = await resolveDiagnoseCliAndVersion(
+    explicitCli,
+    wantDump,
+    {
+      env,
+      signal,
+      deadlineMs,
+    },
+  )
 
   const profPkg = readJson(join(resolvedDir, 'package.json'))
   if (!profPkg?.dsh?.profile) {
@@ -437,6 +506,7 @@ export async function runDiagnose({
       targetPlugin,
       profPkg,
       dshVersion,
+      dshVersionHint,
       dump: wantDump,
     })
   }
@@ -445,7 +515,14 @@ export async function runDiagnose({
   const dumpOut = wantDump
     ? await runDumpProbeAsync(resolvedDir, cliInfo, { signal, deadlineMs })
     : { dumpStatus: 'not_requested', dumpReason: null, dumpWarnings: [] }
-  return mergeDiagnoseResult({ resolvedDir, targetPlugin, dshVersion, fileRes, dumpOut })
+  return mergeDiagnoseResult({
+    resolvedDir,
+    targetPlugin,
+    dshVersion,
+    dshVersionHint,
+    fileRes,
+    dumpOut,
+  })
 }
 
 /** 校验插件包目录的 npm 发布与 DSH bundle 契约；Agent 工具固定 pack=false（纯 FS 只读），附带安全体检摘要。 */
@@ -515,7 +592,7 @@ function collectManifestIssues({
   return issues
 }
 
-function inspectPluginManifest(resolvedDir) {
+export function inspectPluginManifest(resolvedDir) {
   const pkg = readJson(join(resolvedDir, 'package.json'))
   if (!pkg) {
     return emptyManifest(`cannot read ${join(resolvedDir, 'package.json')}`)
@@ -594,11 +671,12 @@ async function runCompatRuntime({ dshCli, signal, timeoutMs, env }) {
   const { ok, verdict, satisfiesRange } = ver.ok
     ? evaluateRuntimeVerdict(ver.version)
     : { ok: false, verdict: 'UNKNOWN', satisfiesRange: false }
+  const summaryDetail = ver.version ? ` (dsh ${ver.version})` : ver.hint ? ` — ${ver.hint}` : ''
   return toLosslessJson({
     ok,
     mode: 'runtime',
     verdict,
-    summary: `Compat (runtime): ${verdict}${ver.version ? ` (dsh ${ver.version})` : ''}`,
+    summary: `Compat (runtime): ${verdict}${summaryDetail}`,
     dshCli: cliInfo.cli,
     cliSource: cliInfo.source,
     version: ver.version,
@@ -850,6 +928,7 @@ export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
       'summary',
     ],
   },
+  ...PLAN_TOOL_OUTPUT_SCHEMAS,
 })
 
 function buildTool(spec) {
@@ -1077,6 +1156,7 @@ export function createToolchainTools(ctx = null) {
         rawInput: a.packageSpec || a.dir || undefined,
       }),
     }),
+    ...buildPlanningToolDefs({ ctx, buildToolDef: buildTool, resolveSessionCwd }),
   ]
 }
 

@@ -132,6 +132,7 @@ try {
 
 - `startInstance` **只读 `opts.home`**，它**不读** `DSH_E2E_HOME` 环境变量。那个变量由调用方（如 `dsh-plugin-e2e`）读取后以 `home` 传入。
 - `sweep()` 会把当前环境里的 `DSH_E2E_HOME` **和** `DSH_HOME` 也当成用户资产并顺手持久化，所以环境变量指向的 home 即使落在本库前缀下也受保护。
+- **DSH 0.4.0+ `workspace.json` 单向升级提示**：开启 `keepHome: true`（或预热复用 `home`）的目录一旦经 DSH `0.4.0-rc.1` 及以上版本启动，其 `storages/workspace.json` 会自动升级为 v3，不可回退给 DSH `0.3.x` 复用；跨版本测试请为不同版本保留各自独立的 home 目录。
 
 重新接线插件统一走 `removeTempLink(linkPath, profileRoot)`：先 `lstat`，只 unlink 已确认的 symlink/junction；普通文件和非空真实目录拒绝，旧空占位目录只 `rmdir`。目标必须严格位于 `allowedRoot` 内（默认系统临时根），不能是根目录本身。web 与 stdio 都传已校验的 profile 根，因此显式 stdio home 即使不在系统临时目录内也能接线，不降低默认边界。
 
@@ -196,7 +197,7 @@ npx dsh-isolated-env reset-slots                           # 只回收死槽/符
 |---|---|
 | Node | **>= 22.15.0** |
 | `engines.dsh` | `>= 0.2.2-rc.5` |
-| `dshTestedOn` | `0.2.2-rc.5`、`0.2.3-alpha.2` |
+| `dshTestedOn` | `0.2.2-rc.5`、`0.2.3-alpha.2`、`0.3.0-rc.4`、`0.4.0-rc.1` |
 | DSH 运行时 | 必需。设 `DSH_CLI`，或 PATH 上有 `dsh`。不需要 DSH 源码树 |
 
 ## 注意事项与坑

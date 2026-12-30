@@ -9,7 +9,13 @@ import { probeProfile } from './capabilities.mjs'
 function parseVer(v) {
   const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(v || '').trim())
   if (!m) return null
-  return { s: String(v).trim(), major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] ? m[4].split('.') : [] }
+  return {
+    s: String(v).trim(),
+    major: +m[1],
+    minor: +m[2],
+    patch: +m[3],
+    pre: m[4] ? m[4].split('.') : [],
+  }
 }
 function cmpPre(a, b) {
   if (!a.length && !b.length) return 0
@@ -35,14 +41,24 @@ export function compareVer(a, b) {
   return cmpPre(a.pre, b.pre)
 }
 
+function attachVersionHint(result, v) {
+  return v.hint ? { ...result, hint: v.hint } : result
+}
+
 export function compatCheck({ dshCli, profile = 'web' } = {}) {
   const cli = dshCli || process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
-  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'))
+  const pkg = JSON.parse(
+    readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+  )
   const range = (pkg.engines && pkg.engines.dsh) || null
   const testedOn = pkg.dshTestedOn || []
   const v = detectVersion(cli)
   const current = parseVer(v.version)
-  const minStr = range ? String(range).replace(/^>=?\s*/, '').trim() : null
+  const minStr = range
+    ? String(range)
+        .replace(/^>=?\s*/, '')
+        .trim()
+    : null
   const min = minStr ? parseVer(minStr) : null
   const inRange = current && min ? compareVer(current, min) >= 0 : true
   const exactTested = !!v.version && testedOn.includes(v.version)
@@ -54,10 +70,26 @@ export function compatCheck({ dshCli, profile = 'web' } = {}) {
   let selfTest = { ok: false }
   try {
     const cap = probeProfile(cli, profile)
-    selfTest = { ok: cap.dumpConfig.supported, dumpLines: cap.dumpConfig.lines, schemaLines: cap.dumpSchema.lines }
+    selfTest = {
+      ok: cap.dumpConfig.supported,
+      dumpLines: cap.dumpConfig.lines,
+      schemaLines: cap.dumpSchema.lines,
+    }
   } catch (e) {
     selfTest = { ok: false, error: String((e && e.message) || e) }
   }
   const ok = (verdict === 'OK' || verdict === 'WARN') && selfTest.ok
-  return { dshCli: cli, version: v.version, versionOk: v.ok, enginesRange: range, testedOn, verdict, selfTest, ok }
+  return attachVersionHint(
+    {
+      dshCli: cli,
+      version: v.version,
+      versionOk: v.ok,
+      enginesRange: range,
+      testedOn,
+      verdict,
+      selfTest,
+      ok,
+    },
+    v,
+  )
 }

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { writeFakeDshShim } from '../../../gate/test-fixtures.mjs'
 
 const E2E_BIN = new URL('../bin/dsh-plugin-e2e.mjs', import.meta.url).pathname.replace(
   /^\/([A-Za-z]:)/,
@@ -65,6 +66,60 @@ test('keepHome 保留的自建 home 会被登记为用户资产（sweep 不删�
     })
     assert.equal(swept.status, 0, swept.stderr)
     assert.equal(existsSync(join(fakeHome, 'marker.txt')), true, '登记的 home 不得被另一进程删')
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('run --dsh <path> 优先级高于 config.dshCli（所有 lane 一致）', { timeout: 30000 }, () => {
+  const base = mkdtempSync(join(tmpdir(), 'e2e-dsh-override-'))
+  try {
+    const temp = join(base, 'temp')
+    const pluginDir = join(base, 'plugin')
+    const cfgStubDir = join(base, 'cfg-stub')
+    const cliStubDir = join(base, 'cli-stub')
+    mkdirSync(temp, { recursive: true })
+    mkdirSync(pluginDir, { recursive: true })
+    mkdirSync(cfgStubDir, { recursive: true })
+    mkdirSync(cliStubDir, { recursive: true })
+    writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ name: '@local/demo' }))
+    const cfgHit = join(base, 'cfg-hit.txt')
+    const cliHit = join(base, 'cli-hit.txt')
+    writeFileSync(
+      join(cfgStubDir, 'fake-dsh.mjs'),
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(cfgHit)}, 'cfg')\nprocess.exit(41)\n`,
+    )
+    writeFileSync(
+      join(cliStubDir, 'fake-dsh.mjs'),
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(cliHit)}, 'cli')\nprocess.exit(42)\n`,
+    )
+    const cfgCli = writeFakeDshShim(cfgStubDir)
+    const overrideCli = writeFakeDshShim(cliStubDir)
+    const cfgPath = join(base, 'e2e.config.mjs')
+    writeFileSync(
+      cfgPath,
+      `export default { lane: 'http', plugin: ${JSON.stringify(pluginDir)}, spec: 'spec.mjs', out: 'out', dshCli: ${JSON.stringify(cfgCli)} }\n`,
+    )
+    const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp }
+    delete env.DSH_E2E_HOME
+    delete env.DSH_HOME
+    spawnSync(
+      process.execPath,
+      [E2E_BIN, 'run', '--config', cfgPath, '--dsh', overrideCli, '--no-sweep'],
+      { cwd: base, encoding: 'utf8', env },
+    )
+    assert.equal(existsSync(cliHit), true, '命令行 --dsh 指定的 CLI 必须被调用')
+    assert.equal(existsSync(cfgHit), false, '存在命令行 --dsh 时不得回落到 config.dshCli')
+
+    // 裸 --dsh（缺少路径参数或紧跟下一开关）必须 exit 2 报错，绝不静默回退 config.dshCli
+    const bare = spawnSync(
+      process.execPath,
+      [E2E_BIN, 'run', '--config', cfgPath, '--dsh', '--no-sweep'],
+      { cwd: base, encoding: 'utf8', env },
+    )
+    assert.equal(bare.status, 2, `bare --dsh must exit 2, got ${bare.status}: ${bare.stderr}`)
+    assert.match(bare.stderr, /--dsh/)
+    assert.equal(existsSync(cfgHit), false, '裸 --dsh 报错后不得静默执行 config.dshCli')
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

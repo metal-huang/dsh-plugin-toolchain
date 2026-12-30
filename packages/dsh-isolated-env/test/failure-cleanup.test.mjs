@@ -182,3 +182,46 @@ test(
     }
   },
 )
+
+async function assertCustomFakeDshRejects(prefix, scriptBody, checkError) {
+  const base = mkdtempSync(join(tmpdir(), prefix))
+  try {
+    writeFileSync(join(base, 'fake-dsh.mjs'), scriptBody)
+    const dshCli = writeFakeDshShim(base)
+    const plugin = join(base, 'plugin')
+    mkdirSync(plugin, { recursive: true })
+    writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@local/fake' }))
+    await assert.rejects(() => startInstance({ plugin, dshCli, timeoutMs: 3000 }), checkError)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+}
+
+test(
+  'dsh --dump-config 与 --version 均退出 0 且空输出时报错含客观可能原因提示',
+  { timeout: 15000 },
+  async () => {
+    await assertCustomFakeDshRejects('iso-silent-exit-', 'process.exit(0)\n', (error) => {
+      assert.match(error.message, /import\.meta\.main/)
+      assert.match(error.message, /\^24\.22\.3 \|\| >=26\.13\.1/)
+      return true
+    })
+  },
+)
+
+test(
+  'dsh --dump-config 退出 0 未建 profile，但 --version 有真实输出/非零码时报告真实探测结果而非误判静默退出',
+  { timeout: 15000 },
+  async () => {
+    await assertCustomFakeDshRejects(
+      'iso-ver-nonzero-',
+      `if (process.argv.includes('--version')) { console.error('broken config'); process.exit(2) }\nprocess.exit(0)\n`,
+      (error) => {
+        assert.match(error.message, /--version 探测: code=2/)
+        assert.match(error.message, /broken config/)
+        assert.doesNotMatch(error.message, /import\.meta\.main/)
+        return true
+      },
+    )
+  },
+)

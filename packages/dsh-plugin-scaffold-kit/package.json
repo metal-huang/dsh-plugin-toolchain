@@ -9,6 +9,16 @@
   },
   "type": "module",
   "description": "Scaffold a new DSH UI plugin repo (bundle manifest + cordis.patch + host/client halves + build script + minimal e2e config + gate preflight).",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
+  },
+  "dshTestedOn": [
+    "0.2.2-rc.5",
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4",
+    "0.4.0-rc.1"
+  ],
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -45,13 +55,5 @@
   },
   "dependencies": {
     "dsh-plugin-gate-kit": "^0.1.6"
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5",
-    "node": ">=22.15.0"
-  },
-  "dshTestedOn": [
-    "0.2.2-rc.5",
-    "0.2.3-alpha.2"
-  ]
+  }
 }

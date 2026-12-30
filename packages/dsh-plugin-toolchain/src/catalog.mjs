@@ -6,9 +6,9 @@ export const TOOLCHAIN_LAYERS = Object.freeze([
     name: 'Unified Host Entry',
     nameZh: 'L0 统一入口',
     summary:
-      'Pure-JS zero-heavy-dep DSH plugin carrying native SkillProvider, 5 read-only Agent tools, and unified CLI.',
+      'Pure-JS zero-heavy-dep DSH plugin carrying native SkillProvider, read-only Agent tools, Plugins-page workbench UI, and unified CLI.',
     summaryZh:
-      '装在 DSH 宿主内的极轻纯 JS 入口：原生 SkillProvider、5 个只读 Agent 工具与统一 CLI。',
+      '装在 DSH 宿主内的极轻纯 JS 入口：原生 SkillProvider、只读 Agent 工具、官方插件页工作台 UI 与统一 CLI。',
   },
   {
     id: 'L1',
@@ -47,9 +47,9 @@ export const TOOLCHAIN_PACKAGES = Object.freeze([
     bundled: true,
     invoke: 'dsh plugin --profile web add dsh-plugin-toolchain',
     summary:
-      'Unified DSH plugin entry: native SkillProvider, 5 read-only Agent tools, tier bootstrapper, and lightweight CLI.',
+      'Unified DSH plugin entry: native SkillProvider, 7 read-only Agent tools, Plugins-page workbench UI, tier bootstrapper, and lightweight CLI.',
     summaryZh:
-      '统一 DSH 插件入口：内置 SkillProvider、5 个只读 Agent 工具、分档引导与轻量统一 CLI。',
+      '统一 DSH 插件入口：内置 SkillProvider、7 个只读 Agent 工具、官方插件页工作台 UI、分档引导与轻量统一 CLI。',
   },
   {
     name: 'dsh-plugin-compat',
@@ -142,13 +142,14 @@ export const TOOLCHAIN_PACKAGES = Object.freeze([
   },
   {
     name: 'dsh-plugin-scaffold-kit',
-    layer: 'L2',
+    layer: 'L1',
     tier: 'tooling',
-    bundled: false,
-    invoke: 'npx dsh-plugin-scaffold-kit init --dir ./my-plugin --name dsh-my-plugin',
+    bundled: true,
+    invoke: 'npx dsh-plugin-toolchain create <name> --template host-tool|ui-panel|fullstack',
     summary:
-      'Scaffold a new DSH UI plugin repo with bundle manifest, patch, host/client, build, e2e, and preflight.',
-    summaryZh: '生成新 DSH UI 插件仓库骨架（bundle、patch、host/client、build、e2e、preflight）。',
+      'Pure DSH 0.3 multi-template renderer (host-tool / ui-panel / fullstack) powering `dsh-plugin-toolchain create`.',
+    summaryZh:
+      'DSH 0.3 三模板纯渲染引擎（host-tool / ui-panel / fullstack），驱动 `dsh-plugin-toolchain create`。',
   },
   {
     name: 'dsh-plugin-e2e',
@@ -208,9 +209,9 @@ export const TOOLCHAIN_TIERS = Object.freeze({
     packages: Object.freeze(['dsh-plugin-toolchain']),
     externalPackages: Object.freeze([]),
     summary:
-      'Ultra-light pure-JS DSH host plugin: native SkillProvider, 5 read-only Agent tools, and unified CLI (zero browser/native deps).',
+      'Ultra-light pure-JS DSH host plugin: native SkillProvider, 7 read-only Agent tools, Plugins-page workbench UI, and unified CLI (zero browser/native deps).',
     summaryZh:
-      '装在 DSH 宿主里的极轻纯 JS 入口：原生 SkillProvider、5 个只读诊断/验货工具与统一 CLI（零浏览器与原生依赖）。',
+      '装在 DSH 宿主里的极轻纯 JS 入口：原生 SkillProvider、7 个只读诊断/验货/规划工具、官方插件页工作台 UI 与统一 CLI（零浏览器与原生依赖）。',
   }),
   minimal: Object.freeze({
     id: 'minimal',

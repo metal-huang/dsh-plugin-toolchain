@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { writeFakeDshShim } from '../../../gate/test-fixtures.mjs'
 import { extractWarnings, finishProbeHome, probeProfile } from '../src/capabilities.mjs'
 import { compatCheck } from '../src/check.mjs'
+import { detectVersion } from '../src/version.mjs'
 
 function fakeDsh(base) {
   const script = join(base, 'fake-dsh.mjs')
@@ -104,6 +105,47 @@ test('compatCheck：0.3.0-rc.4 已纳入 dshTestedOn 清单，返回 OK', () => 
     assert.equal(r.verdict, 'OK')
     assert.equal(r.ok, true)
     assert.ok(r.testedOn.includes('0.3.0-rc.4'))
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('compatCheck：0.4.0-rc.1 已纳入 dshTestedOn 清单，返回 OK', () => {
+  const base = mkdtempSync(join(tmpdir(), 'compat-040-test-'))
+  try {
+    writeFileSync(
+      join(base, 'fake-dsh.mjs'),
+      `if (process.argv.includes('--version')) { console.log('0.4.0-rc.1'); process.exit(0) }\n` +
+        `console.log(process.argv.includes('--dump-config-schema') ? '{"schema":true}' : 'failOnStartupError: false')\n`,
+    )
+    const cli = writeFakeDshShim(base)
+    const r = compatCheck({ dshCli: cli, profile: 'web' })
+    assert.equal(r.version, '0.4.0-rc.1')
+    assert.equal(r.verdict, 'OK')
+    assert.equal(r.ok, true)
+    assert.ok(r.testedOn.includes('0.4.0-rc.1'))
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('detectVersion / compatCheck：dsh --version 退出码 0 但空输出时给出客观可能原因提示且不污染 firstStderrLine', () => {
+  const base = mkdtempSync(join(tmpdir(), 'compat-silent-exit-'))
+  try {
+    writeFileSync(join(base, 'fake-dsh.mjs'), 'process.exit(0)\n')
+    const cli = writeFakeDshShim(base)
+    const v = detectVersion(cli)
+    assert.equal(v.ok, false)
+    assert.equal(v.version, '')
+    assert.equal(v.firstStderrLine, '', 'firstStderrLine 必须仅反映原始 stderr，不能被推测提示污染')
+    assert.match(v.hint || '', /import\.meta\.main/)
+    assert.match(v.hint || '', /\^24\.22\.3 \|\| >=26\.13\.1/)
+    assert.match(v.hint || '', /可能原因/)
+
+    const r = compatCheck({ dshCli: cli, profile: 'web' })
+    assert.equal(r.verdict, 'UNKNOWN')
+    assert.equal(r.ok, false)
+    assert.match(r.hint || '', /import\.meta\.main/)
   } finally {
     rmSync(base, { recursive: true, force: true })
   }

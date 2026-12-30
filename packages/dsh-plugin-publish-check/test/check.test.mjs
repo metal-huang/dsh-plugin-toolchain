@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { checkPublish, entriesMissingFromTarball } from '../src/index.mjs'
 
 test('健康的插件包：无错误', () => {
@@ -115,7 +115,8 @@ test('files 中以 ! 开头的排除模式不误报文件不存在', (t) => {
 test('--pack 使用 --ignore-scripts，审计第三方目录不触发 prepack/prepare', () => {
   const d = mkdtempSync(join(tmpdir(), 'pc-pack-safe-'))
   const marker = join(d, 'should-not-exist.txt')
-  const trigger = `node -e "require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'pwned')"`
+  // 使用无嵌套双引号的跨平台命令：若任一生命周期脚本真的被执行，POSIX/Windows 均会真实落盘 marker。
+  const trigger = `node -e "require('node:fs').writeFileSync('should-not-exist.txt','pwned')"`
   writeFileSync(join(d, 'index.js'), 'export const x = 1\n')
   writeFileSync(
     join(d, 'package.json'),
@@ -135,7 +136,25 @@ test('--pack 使用 --ignore-scripts，审计第三方目录不触发 prepack/pr
   )
   const r = checkPublish(d, { pack: true })
   assert.deepEqual(r.errors, [])
+  assert.ok(r.checks.some((c) => c.status === 'ok' && c.name === 'npm pack --dry-run'))
+  assert.ok(r.checks.some((c) => c.status === 'ok' && c.name === 'tarball 含入口文件'))
   assert.equal(existsSync(marker), false, '--pack 绝不能执行 prepack/prepare 脚本')
+
+  // P2-1：相对路径与绝对路径传入 checkPublish({ pack: true }) 结果必须完全一致（不重复解析相对路径）
+  const savedCwd = process.cwd()
+  let rRel
+  try {
+    process.chdir(dirname(d))
+    rRel = checkPublish(`./${basename(d)}`, { pack: true })
+  } finally {
+    process.chdir(savedCwd)
+  }
+  assert.deepEqual(rRel.errors, [])
+  assert.deepEqual(
+    rRel.checks.map((c) => ({ name: c.name, status: c.status, detail: c.detail })),
+    r.checks.map((c) => ({ name: c.name, status: c.status, detail: c.detail })),
+  )
+  assert.equal(existsSync(marker), false, '相对路径 --pack 同样不得执行 prepack/prepare 脚本')
 })
 
 test('字符串形式的 bin 也执行同样的 shebang 检查', () => {

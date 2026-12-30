@@ -8,6 +8,7 @@
     "url": "https://github.com/metal-huang"
   },
   "type": "module",
+  "description": "DSH plugin compatibility toolkit: DSH version detection, cross-version capability fingerprinting (dump-config / dump-config-schema parse), and reusable profile/plugin checks that doctor and other tools build on.",
   "engines": {
     "dsh": ">=0.2.2-rc.5",
     "node": ">=22.15.0"
@@ -15,9 +16,9 @@
   "dshTestedOn": [
     "0.2.2-rc.5",
     "0.2.3-alpha.2",
-    "0.3.0-rc.4"
+    "0.3.0-rc.4",
+    "0.4.0-rc.1"
   ],
-  "description": "DSH plugin compatibility toolkit: DSH version detection, cross-version capability fingerprinting (dump-config / dump-config-schema parse), and reusable profile/plugin checks that doctor and other tools build on.",
   "keywords": [
     "deepseek-harness",
     "dsh",

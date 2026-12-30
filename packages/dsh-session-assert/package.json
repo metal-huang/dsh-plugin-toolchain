@@ -9,6 +9,16 @@
   },
   "type": "module",
   "description": "Thin wrapper over DSH session logs: decode multi-frame zstd (session.v4.jsonl.zstd) and expose simple assertions (turn/end, assistant, contains text) for developers and CI. Does not reimplement official session query; just decode + assert.",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=22.15.0"
+  },
+  "dshTestedOn": [
+    "0.2.2-rc.5",
+    "0.2.3-alpha.2",
+    "0.3.0-rc.4",
+    "0.4.0-rc.1"
+  ],
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -46,13 +56,5 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
-  },
-  "engines": {
-    "dsh": ">=0.2.2-rc.5",
-    "node": ">=22.15.0"
-  },
-  "dshTestedOn": [
-    "0.2.2-rc.5",
-    "0.2.3-alpha.2"
-  ]
+  }
 }

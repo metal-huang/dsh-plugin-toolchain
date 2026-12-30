@@ -2,7 +2,9 @@
 
 [English](../../packages/dsh-plugin-scaffold-kit/README.md) | 简体中文
 
-一条命令生成新的 **DSH UI 插件**仓库骨架：bundle 清单、`cordis.patch.yml`、Host/Client 两半、构建脚本、最小 e2e 配置、门禁 preflight——结构对齐官方 `decoration` 模板。
+一条命令生成新的 **DSH 0.3 插件**仓库骨架，内置 3 套模板（`host-tool`、`ui-panel`、`fullstack`）：bundle 清单、`cordis.patch.yml`、Host/Client 两半（零内部 UI 原语、`--dsw-alias-*` 主题变量、`locale/*.json`、`icon.svg`）、可直接跑通的 `node:test` 单测、构建脚本、可选 E2E 配置与门禁 preflight。
+
+> 终端用户推荐直接通过统一入口 `npx dsh-plugin-toolchain create <name> --template host-tool|ui-panel|fullstack` 创建；仅需独立模板生成器时可直接调用 `dsh-plugin-scaffold-kit`。
 
 > 属于 [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) —— 面向 DeepSeek Harness（DSH）插件作者的 13 包测试、隔离运行环境、性能基准与质量门禁工具链。
 
@@ -50,11 +52,21 @@ scaffold 完成 -> /home/me/my-plugin  (bundleId=my-plugin)
 ## 用法
 
 ```bash
-dsh-plugin-scaffold-kit init [--dir <目标目录>] [--name <包名>] [--id <bundleId>] [--slot <slotName>] [--force]
+dsh-plugin-scaffold-kit init [--dir <目标目录>] [--name <包名>] [--template host-tool|ui-panel|fullstack] [--id <bundleId>] [--slot <slotName>] [--force]
 dsh-plugin-scaffold-kit --help
 ```
 
 `init` 是默认子命令，所以 `dsh-plugin-scaffold-kit --name dsh-x` 也会生成骨架（生成到当前目录）。
+
+### 模板类型（`--template`）
+
+| 模板 | 包含内容 |
+|---|---|
+| `ui-panel` *（独立 `scaffold-kit` CLI 与 `initScaffold` / `scaffoldFiles` 默认值）* | Host + Web Client 槽位（`--dsw-alias-*` 主题变量，零内部 UI 原语）、`locale/{en,zh}.json`、`icon.svg`、预生成 `client.js`、`build.mjs` 与 `node:test` 单测。 |
+| `host-tool` *（`dsh-plugin-toolchain create` 默认值）* | Host Cordis 服务 + Agent 工具注册 + 可运行 `node:test` 单测（无多余前端包体）。 |
+| `fullstack` | 共享核心服务同时通过 Agent 工具与官方 `ctx.connection.fetch.register` 路由暴露 + Web Client 面板（"One operation, two callers"）、`locale/{en,zh}.json`、`icon.svg` 与 `node:test` 单测。 |
+
+> 说明：独立 CLI `dsh-plugin-scaffold-kit init` 及直接调用 `initScaffold(...)` / `scaffoldFiles(...)` 未传 `template` 时均默认为 `ui-panel` 以保持向后兼容；调用 `renderTemplate(...)` 或 `npx dsh-plugin-toolchain create` 时默认为 `host-tool`。
 
 ## 选项
 
@@ -62,6 +74,7 @@ dsh-plugin-scaffold-kit --help
 |---|---|---|
 | `--dir <目录>` | `.` | 目标目录。不存在会连同父目录一起创建。 |
 | `--name <包名>` | `@local/my-plugin` | 包名，写进 `package.json`、`cordis.patch.yml` 的插件行和生成的 README 标题。 |
+| `--template <模板>` | `ui-panel` | 模板类型：`host-tool`、`ui-panel` 或 `fullstack`（独立 CLI 默认 `ui-panel`；`dsh-plugin-toolchain create` 默认 `host-tool`）。 |
 | `--id <bundleId>` | 由 `--name` 推导 | bundle id，用于 patch 行 id 与客户端模块 id。推导方式是取最后一个 `/` 之后的段，并把 `[A-Za-z0-9_-]` 之外的字符全换成 `-`（`@local/my-plugin` → `my-plugin`）。 |
 | `--slot <slotName>` | `conversation.composer.dock` | 客户端半侧注册到的 slot。 |
 | `--force` | 关 | 覆盖已存在的文件。具体语义见 [--force 到底做什么](#--force-到底做什么)。 |
@@ -79,7 +92,7 @@ dsh-plugin-scaffold-kit --help
 | `src/client.js` | 客户端半侧：`window.__ModuleLoader__.load({ id, factory(require) { … } })`、`require('react')`、渲染 48×48 SVG 圆形的 `Decoration` 组件，以及 `apply(ctx)` 里的 `ctx.slots.inject('<slot>', () => ctx.slots.register({ name: '<slot>', id, order: 5 }, Decoration))`。 |
 | `build.mjs` | 不打包：读 `src/client.js`，在包根写出 `client.js`，并在开头加 `// GENERATED from src/client.js by build.mjs — do not edit.` |
 | `.gitignore` | `node_modules/`、`.tmp/`、`client.js`、`*.log`。 |
-| `README.md` | 给新插件的中文 README：开发流程（`npm install` / `npm run build`）、两半各在哪、可选的 e2e 与门禁小节。 |
+| `README.md` | 给新插件的英文根 README（npm 包默认展示）；中文说明位于 `docs/README.zh-CN.md`。 |
 | `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'chromium' }`。 |
 | `e2e/smoke.spec.mjs` | 真实 browser mock 闭环：断言 `mock` 存在，用 `h.typeDraft` 输入草稿，`page.keyboard.press('Enter')` 发送，等 mock 默认 `successText`（`已按指令完成。`）渲染，再断言 `mock.requests.length >= 1`。请换成你插件自己的真实断言。 |
 | `gate/preflight.mjs` | 导出 `checkNative(dir)`：扫 `node_modules`（含 `@scope/` 下的子包），找出为另一个 OS 构建的 `*-<os>-<arch>` 原生包并返回其名字。直接运行时打印 `[preflight] ok (<平台>)`，或列出问题包并退出 `1`。 |
@@ -90,8 +103,10 @@ dsh-plugin-scaffold-kit --help
 
 | 导出 | 签名 | 返回 |
 |---|---|---|
-| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, written, skipped }`——目标绝对路径、解析出的 bundle id、两个文件清单。`package.json` 已存在且 `force` 为假时抛错。 |
-| `scaffoldFiles` | `({ name, id, slot })` | `Record<相对路径, 文件内容>`——10 个生成文件的字符串，不落盘。适合预览或写测试。 |
+| `renderTemplate` | `({ template = 'host-tool', name, id, slot, e2eConfigName = 'dsh-e2e.config.mjs', includeE2e = false })` | `{ template, name, bundleId, slot, hasClient, files }`——在内存中渲染三套 DSH 0.3 模板之一，不落盘。 |
+| `SCAFFOLD_TEMPLATES` | `readonly ['host-tool', 'ui-panel', 'fullstack']` | 支持的模板名列表。 |
+| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', template, id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, template, written, skipped }`——目标绝对路径、解析出的 bundle id 与文件清单。`package.json` 已存在且 `force` 为假时抛错。 |
+| `scaffoldFiles` | `({ name, id, slot, template })` | `Record<相对路径, 文件内容>`——生成文件的字符串，不落盘。 |
 
 ```js
 import { initScaffold, scaffoldFiles } from 'dsh-plugin-scaffold-kit'
@@ -129,7 +144,7 @@ console.log(Object.keys(files))
 - **`init` 之后的位置参数会被忽略。** `init whatever --name dsh-x` 会把骨架生成到 `.`，且从不提及 `whatever`——那个多余的词不会被校验。
 - **生成的 `client.js` 是占位实现。** 它画一个蓝圆，只为让你确认插件能加载、slot 能渲染；请把 `Decoration` 组件和 slot 名换成你真正的 UI。
 - **`client.js` 是被 `.gitignore` 挡住的。** `build.mjs` 从 `src/client.js` 重新生成它；改源文件，别改产物。
-- **生成的 README 是中文。** 只有这一个文件的语言被模板固定；随便改名或重写。
+- **包根生成英文 `README.md`，中文文档位于 `docs/README.zh-CN.md`。** 符合单英文 README 规范，可自由修改。
 - **它不安装任何东西。** 不跑 `npm install`、不 git init、不接 profile——它打印的「下一步」只是提示。
 
 ## License

@@ -2,7 +2,9 @@
 
 English | [简体中文](https://github.com/metal-huang/dsh-plugin-toolchain/blob/master/docs/zh-CN/dsh-plugin-scaffold-kit.md)
 
-Scaffold a new **DSH UI plugin** repository in one command: bundle manifest, `cordis.patch.yml`, host/client halves, build script, minimal e2e config and a gate preflight — structure aligned with the official `decoration` template.
+Scaffold a new **DSH 0.3 plugin** repository in one command with 3 templates (`host-tool`, `ui-panel`, `fullstack`): bundle manifest, `cordis.patch.yml`, Host/Client halves (zero internal UI primitives, `--dsw-alias-*` tokens, `locale/*.json`, `icon.svg`), passing `node:test` unit tests, build script, optional E2E config, and gate preflight.
+
+> Recommended entrypoint for end users: `npx dsh-plugin-toolchain create <name> --template host-tool|ui-panel|fullstack`. Use `dsh-plugin-scaffold-kit` directly when you only want the standalone template generator.
 
 > Part of [**dsh-plugin-toolchain**](https://github.com/metal-huang/dsh-plugin-toolchain) — the 14-package engineering, pre-install security auditing, isolated runtime, benchmarking, and quality-gate toolchain for DeepSeek Harness (DSH) plugins ([architecture guide](https://metal-huang.github.io/dsh/toolchain/)).
 
@@ -50,11 +52,21 @@ scaffold 完成 -> /home/me/my-plugin  (bundleId=my-plugin)
 ## Usage
 
 ```bash
-dsh-plugin-scaffold-kit init [--dir <targetDir>] [--name <pkgName>] [--id <bundleId>] [--slot <slotName>] [--force]
+dsh-plugin-scaffold-kit init [--dir <targetDir>] [--name <pkgName>] [--template host-tool|ui-panel|fullstack] [--id <bundleId>] [--slot <slotName>] [--force]
 dsh-plugin-scaffold-kit --help
 ```
 
 `init` is the default subcommand, so `dsh-plugin-scaffold-kit --name dsh-x` also scaffolds (into the current directory).
+
+### Templates (`--template`)
+
+| Template | Contents |
+|---|---|
+| `host-tool` *(default in `dsh-plugin-toolchain create`)* | Host Cordis service + registered Agent tool + `node:test` unit test (no client bundle overhead). |
+| `ui-panel` *(default in `dsh-plugin-scaffold-kit` CLI)* | Host + Web Client slot (`--dsw-alias-*` theme tokens, zero internal primitives), `locale/{en,zh}.json`, `icon.svg`, pre-rendered `client.js`, `build.mjs`, and `node:test` test. |
+| `fullstack` | Shared core service exposed via both an Agent tool and an official `ctx.connection.fetch.register` HTTP route + Web Client panel ("One operation, two callers"), `locale/{en,zh}.json`, `icon.svg`, and `node:test` tests. |
+
+> Note: The standalone `dsh-plugin-scaffold-kit` CLI and legacy `initScaffold(...)` / `scaffoldFiles(...)` default to `ui-panel` for backward compatibility, whereas `npx dsh-plugin-toolchain create` defaults to `host-tool`.
 
 ## Options
 
@@ -62,6 +74,7 @@ dsh-plugin-scaffold-kit --help
 |---|---|---|
 | `--dir <dir>` | `.` | Target directory. Created (with parents) if missing. |
 | `--name <pkgName>` | `@local/my-plugin` | Package name written into `package.json`, the `cordis.patch.yml` entry and the generated README title. |
+| `--template <tpl>` | `ui-panel` *(CLI)* / `host-tool` *(`toolchain create`)* | Template kind: `host-tool`, `ui-panel`, or `fullstack`. |
 | `--id <bundleId>` | derived from `--name` | Bundle id used for the patch row id and the client module id. Derived by taking the segment after the last `/` and replacing every character outside `[A-Za-z0-9_-]` with `-` (`@local/my-plugin` → `my-plugin`). |
 | `--slot <slotName>` | `conversation.composer.dock` | Slot the client half registers into. |
 | `--force` | off | Overwrite files that already exist. See [What `--force` actually does](#what---force-actually-does). |
@@ -79,7 +92,7 @@ Ten files, all created with `mkdirSync(..., { recursive: true })` for their pare
 | `src/client.js` | Client half: `window.__ModuleLoader__.load({ id, factory(require) { … } })`, `require('react')`, a `Decoration` component rendering a 48×48 SVG circle, and an `apply(ctx)` that does `ctx.slots.inject('<slot>', () => ctx.slots.register({ name: '<slot>', id, order: 5 }, Decoration))`. |
 | `build.mjs` | No bundler: reads `src/client.js`, writes `client.js` at the package root prefixed with `// GENERATED from src/client.js by build.mjs — do not edit.` |
 | `.gitignore` | `node_modules/`, `.tmp/`, `client.js`, `*.log`. |
-| `README.md` | A Chinese README for the new plugin: dev flow (`npm install` / `npm run build`), where each half lives, optional e2e and gate sections. |
+| `README.md` + `docs/README.zh-CN.md` | English root `README.md` (single root README per npm package policy) paired with a Chinese translation under `docs/README.zh-CN.md` covering dev flow, verification, and publish checks. |
 | `e2e.config.mjs` | `{ plugin: '.', spec: 'e2e/smoke.spec.mjs', out: '.tmp/e2e', channel: 'chromium' }`. |
 | `e2e/smoke.spec.mjs` | Real browser-mock loop: asserts `mock` is present, types a draft with `h.typeDraft`, sends with `page.keyboard.press('Enter')`, waits for the mock's default `successText` (`已按指令完成。`) to render, then asserts `mock.requests.length >= 1`. Replace with real assertions for your plugin. |
 | `gate/preflight.mjs` | Exports `checkNative(dir)`: scans `node_modules` (including `@scope/` children) for `*-<os>-<arch>` native packages built for a different OS and returns their names. Run directly, it prints `[preflight] ok (<platform>)` or the offending names and exits `1`. |
@@ -90,8 +103,10 @@ The generated `package.json` deliberately has **no** `repository`, `bin` or `pub
 
 | Export | Signature | Returns |
 |---|---|---|
-| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, written, skipped }` — absolute target path, the resolved bundle id, and the two file lists. Throws when `package.json` exists and `force` is false. |
-| `scaffoldFiles` | `({ name, id, slot })` | `Record<relativePath, fileContents>` — the ten generated files as strings, without touching disk. Useful for previewing or testing. |
+| `renderTemplate` | `({ template = 'host-tool', name, id, slot, e2eConfigName = 'dsh-e2e.config.mjs', includeE2e = false })` | `{ template, name, bundleId, slot, hasClient, files }` — renders one of the 3 DSH 0.3 templates in memory without touching disk. |
+| `SCAFFOLD_TEMPLATES` | `readonly ['host-tool', 'ui-panel', 'fullstack']` | Supported template names. |
+| `initScaffold` | `({ dir = '.', name = '@local/my-plugin', template, id, slot = 'conversation.composer.dock', force = false } = {})` | `{ target, bundleId, template, written, skipped }` — absolute target path, resolved bundle id, and file lists. Throws when `package.json` exists and `force` is false. |
+| `scaffoldFiles` | `({ name, id, slot, template })` | `Record<relativePath, fileContents>` — generated files as strings without touching disk. |
 
 ```js
 import { initScaffold, scaffoldFiles } from 'dsh-plugin-scaffold-kit'
@@ -129,7 +144,7 @@ So without `--force`, scaffolding into a directory that already has, say, an `in
 - **Positional arguments after `init` are ignored.** `init whatever --name dsh-x` scaffolds into `.` and never mentions `whatever` — the extra word is not validated.
 - **The generated `client.js` is a placeholder.** It renders a blue circle purely so you can confirm the plugin loads and the slot renders; replace the `Decoration` component and the slot name with your real UI.
 - **`client.js` is gitignored on purpose.** `build.mjs` regenerates it from `src/client.js`; edit the source, not the artifact.
-- **The generated README is in Chinese.** Only that file's language is fixed by the template; rename or rewrite it freely.
+- **Generated README layout follows single-English-root convention.** `README.md` (English) is written at the package root and included in `files`, while the Chinese translation is placed under `docs/README.zh-CN.md`.
 - **It does not install anything.** No `npm install`, no git init, no profile wiring — the "next steps" block it prints is guidance only.
 
 ## License
