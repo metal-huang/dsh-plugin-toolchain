@@ -155,7 +155,7 @@ export async function collectSweepUserHomes() {
   for (const h of await readUserHomes()) userHomes.add(h)
   for (const v of [process.env.DSH_E2E_HOME, process.env.DSH_HOME]) {
     if (!v) continue
-    userHomes.add(normHome(v))
+    userHomes.add(await canonicalHomeKey(v, { protectOnly: true }).catch(() => normHome(v)))
     try {
       await registerUserHome(v)
     } catch (e) {

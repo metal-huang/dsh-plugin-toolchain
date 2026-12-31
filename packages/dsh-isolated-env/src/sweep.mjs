@@ -31,7 +31,7 @@ async function skipReason(
   dir,
   { userHomes, activeHomes, olderThanMs, allowLegacyUnowned = false },
 ) {
-  const key = normHome(dir)
+  const key = await canonicalHomeKey(dir, { protectOnly: true }).catch(() => normHome(dir))
   if (containsHome(userHomes, key)) return 'user-home'
   if (containsHome(activeHomes, key)) return 'in-use'
   let entries
@@ -131,8 +131,10 @@ export async function sweep({
     freedBytes: 0,
     dryRun: Boolean(dryRun) || isDryRunEnabled(),
   }
-  const activeHomes = new Set(getActiveChildHomes())
-  for (const h of await liveSlotHomes()) activeHomes.add(h)
+  const activeHomes = new Set()
+  for (const h of [...getActiveChildHomes(), ...(await liveSlotHomes())]) {
+    activeHomes.add(await canonicalHomeKey(h, { protectOnly: true }).catch(() => normHome(h)))
+  }
   const userHomes = await collectSweepUserHomes()
   for (const home of protectedHomes) {
     userHomes.add(await canonicalHomeKey(home, { protectOnly: true }))

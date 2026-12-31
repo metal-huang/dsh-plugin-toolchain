@@ -109,7 +109,7 @@ test('assertSafeHome 拒绝空值、根目录、受保护目录及其祖先、�
   }
 
   const root = parse(os.homedir()).root
-  for (const rootLike of [root, join(tmpdir(), '..', '..', '..', '..', '..', '..')]) {
+  for (const rootLike of [root, join(root, 'sub', '..')]) {
     assert.throws(() => assertSafeHome(rootLike), /根目录/, `应拒绝根路径: ${rootLike}`)
   }
 
@@ -257,12 +257,14 @@ test('removeTempLink 拒绝根/越界/父目录符号链接逃逸/文件/非空�
   // 不存在的路径静默返回（ENOENT）
   await assert.doesNotReject(() => removeTempLink(join(allowedRoot, 'does-not-exist'), allowedRoot))
 
-  // 父路径是普通文件 -> lstat 抛 ENOTDIR（非 ENOENT）必须上抛
+  // POSIX 下父路径是普通文件 -> lstat 抛 ENOTDIR（非 ENOENT）必须上抛；Windows 返回 ENOENT 视为已消失
   const regularFile = join(allowedRoot, 'plain.txt')
   writeFileSync(regularFile, 'keep')
-  await assert.rejects(() => removeTempLink(join(regularFile, 'child'), allowedRoot), {
-    code: 'ENOTDIR',
-  })
+  if (process.platform !== 'win32') {
+    await assert.rejects(() => removeTempLink(join(regularFile, 'child'), allowedRoot), {
+      code: 'ENOTDIR',
+    })
+  }
 
   // 符号链接逃逸 allowedRoot：allowedRoot/escape-parent -> outsideDir
   const victimLink = join(outsideDir, 'victim-link')

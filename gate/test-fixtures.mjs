@@ -1,6 +1,6 @@
 // 仅供测试使用：统一隔离 TEMP、假 dsh shim 与子进程输出收集，避免各回归测试复制安全夹具。
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -80,6 +80,9 @@ export async function runNodeScript(script, env, extraEnv = {}) {
 }
 
 export function normalizeHomePath(path) {
-  const value = resolve(path)
+  let value = resolve(path)
+  try {
+    value = realpathSync.native(value)
+  } catch {}
   return process.platform === 'win32' ? value.toLowerCase() : value
 }
