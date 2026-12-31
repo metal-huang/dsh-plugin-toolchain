@@ -68,8 +68,11 @@ export function topoOrder(pkgs) {
   return order
 }
 
+// Windows 上 npm/pnpm 是 .cmd 包装脚本需要 shell: true；Linux/macOS 传 args 数组配 shell: true 会触发 Node 24 DEP0190。
+const SHELL = process.platform === 'win32'
+
 function npm(args, opts = {}) {
-  return spawnSync('npm', args, { cwd: ROOT, encoding: 'utf8', shell: true, ...opts })
+  return spawnSync('npm', args, { cwd: ROOT, encoding: 'utf8', shell: SHELL, ...opts })
 }
 
 // ---- 护栏 ----
@@ -186,7 +189,7 @@ for (const n of order) {
     failed = 1
     break
   }
-  const r = spawnSync('npm', args, { cwd: p.dir, stdio: 'inherit', shell: true })
+  const r = spawnSync('npm', args, { cwd: p.dir, stdio: 'inherit', shell: SHELL })
   if (r.status !== 0) {
     console.error(`✗ ${n}@${p.version} 发布失败，已停止（后续依赖它的包不再发布）`)
     if (process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
@@ -224,7 +227,7 @@ if (!DRY && !NO_TAG) {
     const t = spawnSync('pnpm', ['exec', 'changeset', 'tag'], {
       cwd: ROOT,
       stdio: 'inherit',
-      shell: true,
+      shell: SHELL,
     })
     if (t.status !== 0) {
       failTag('changeset tag 失败', '请检查版本与现有 tag，手动补齐后再推送。')
@@ -232,7 +235,7 @@ if (!DRY && !NO_TAG) {
     const push = spawnSync('git', ['push', 'origin', '--tags'], {
       cwd: ROOT,
       stdio: 'inherit',
-      shell: true,
+      shell: SHELL,
     })
     if (push.status !== 0) {
       failTag('tag 推送失败', '请检查远端 tag，手动执行 git push origin --tags。')
@@ -242,7 +245,7 @@ if (!DRY && !NO_TAG) {
     const t = spawnSync('pnpm', ['exec', 'changeset', 'tag'], {
       cwd: ROOT,
       stdio: 'inherit',
-      shell: true,
+      shell: SHELL,
     })
     if (t.status !== 0) {
       failTag('changeset tag 失败', '请检查版本与现有 tag 后手动补齐。')
