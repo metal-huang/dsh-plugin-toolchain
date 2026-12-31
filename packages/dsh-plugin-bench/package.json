@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-bench",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": false,
   "license": "MIT",
   "author": {
@@ -42,7 +42,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "dsh-plugin-e2e": "^0.2.15"
+    "dsh-plugin-e2e": "^0.2.16"
   },
   "repository": {
     "type": "git",

@@ -1,6 +1,6 @@
 {
   "name": "dsh-isolated-env",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "private": false,
   "license": "MIT",
   "author": {
@@ -55,6 +55,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "dsh-llm-mock": "^0.2.15"
+    "dsh-llm-mock": "^0.2.16"
   }
 }

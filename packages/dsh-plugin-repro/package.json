@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-repro",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": false,
   "license": "MIT",
   "author": {
@@ -45,7 +45,7 @@
     "test": "node --test test/redact.test.mjs"
   },
   "dependencies": {
-    "dsh-plugin-compat": "^0.2.14"
+    "dsh-plugin-compat": "^0.2.15"
   },
   "repository": {
     "type": "git",
