@@ -14,8 +14,9 @@
     "format": "prettier --write \"packages/**/*.{js,mjs}\" \"gate/**/*.mjs\"",
     "format:check": "node gate/format_check.mjs",
     "dup:check": "node gate/dup_check.mjs",
+    "types:check": "node gate/types_check.mjs",
     "test": "node gate/run_tests.mjs",
-    "check:fast": "pnpm run preflight && pnpm run deps:check && pnpm run package:check && pnpm run script:safety && pnpm run lint && pnpm run dup:check && pnpm run format:check",
+    "check:fast": "pnpm run preflight && pnpm run deps:check && pnpm run package:check && pnpm run script:safety && pnpm run lint && pnpm run dup:check && pnpm run format:check && pnpm run types:check",
     "check": "pnpm run check:fast && pnpm test && pnpm run selfcheck && pnpm run smoke:consumer",
     "selfcheck": "node gate/selfcheck.mjs",
     "selfcheck:e2e": "node gate/e2e-selfcheck.mjs",
@@ -29,6 +30,7 @@
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
     "@eslint/js": "^9.0.0",
+    "@types/node": "^26.6.12",
     "dsh-isolated-env": "workspace:*",
     "dsh-llm-mock": "workspace:*",
     "dsh-plugin-compat": "workspace:*",
@@ -39,7 +41,8 @@
     "globals": "^15.0.0",
     "husky": "^9.1.0",
     "jscpd": "^5.0.0",
-    "prettier": "^3.3.0"
+    "prettier": "^3.3.0",
+    "typescript": "^7.1.2"
   },
   "repository": {
     "type": "git",

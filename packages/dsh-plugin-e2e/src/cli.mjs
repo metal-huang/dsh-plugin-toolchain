@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // dsh-plugin-e2e run —— 读 e2e.config.mjs，起隔离实例 + 浏览器，跑 spec，产出事件/截图/trace/断言结果。
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { resolve, dirname, isAbsolute, join } from 'node:path'
+import { resolve, dirname, join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import {
@@ -149,48 +149,53 @@ async function reportKeptInstance(instance) {
   say('\n[keep-on-failure] 实例保留：' + instance.url)
 }
 
-async function main() {
-  const startedAt = Date.now()
-  const args = parseArgs(process.argv.slice(2))
-  const cwd = process.cwd()
-  const sub = args._[0] || 'run'
-  if (args.help || args.h || sub === 'help') {
-    console.log(USAGE)
-    return
+async function runInstallBrowser() {
+  // 用 playwright-core 自带 cli 装 chromium（`npx playwright install` 属 playwright 包，core 无该 bin）。
+  const { createRequire } = await import('node:module')
+  const { spawnSync } = await import('node:child_process')
+  const req = createRequire(import.meta.url)
+  let cli = null
+  for (const p of ['playwright-core', 'playwright']) {
+    try {
+      cli = join(dirname(req.resolve(`${p}/package.json`), 'cli.js'))
+      break
+    } catch {}
   }
-  if (args.json) process.env.DSH_E2E_JSON = '1'
-  if (sub === 'print-skill') return printSkill()
-  if (sub === 'install-skill') return installSkill(args, cwd)
-  if (sub === 'init') return initScaffold(args, cwd)
+  if (!cli) {
+    console.error('依赖里找不到 playwright(-core) 的 cli，无法安装浏览器；请先 pnpm install。')
+    process.exit(1)
+  }
+  const r = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' })
+  process.exit(r.status ?? 1)
+}
+
+async function runUtilitySubcommand(sub, args, cwd) {
+  if (sub === 'print-skill') {
+    await printSkill()
+    return true
+  }
+  if (sub === 'install-skill') {
+    await installSkill(args, cwd)
+    return true
+  }
+  if (sub === 'init') {
+    await initScaffold(args, cwd)
+    return true
+  }
   if (sub === 'mock-server') {
     const { startMockServer } = await import('dsh-llm-mock')
     const s = await startMockServer()
     console.log(JSON.stringify({ t: 'ready', url: s.url, port: s.port }))
-    return
+    return true
   }
   if (sub === 'install-browser') {
-    // 用 playwright-core 自带 cli 装 chromium（`npx playwright install` 属 playwright 包，core 无该 bin）。
-    const { createRequire } = await import('node:module')
-    const { spawnSync } = await import('node:child_process')
-    const req = createRequire(import.meta.url)
-    let cli = null
-    for (const p of ['playwright-core', 'playwright']) {
-      try {
-        cli = join(dirname(req.resolve(`${p}/package.json`), 'cli.js'))
-        break
-      } catch {}
-    }
-    if (!cli) {
-      console.error('依赖里找不到 playwright(-core) 的 cli，无法安装浏览器；请先 npm install。')
-      process.exit(1)
-    }
-    const r = spawnSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'inherit' })
-    process.exit(r.status ?? 1)
+    await runInstallBrowser()
+    return true
   }
-  if (sub !== 'run')
-    throw new Error(
-      `未知子命令: ${sub}（可用: run | print-skill | install-skill | init | mock-server | install-browser）`,
-    )
+  return false
+}
+
+async function loadRunContext(args, cwd) {
   const configPath = resolve(cwd, args.config || 'e2e.config.mjs')
   if (!existsSync(configPath)) throw new Error('config 不存在: ' + configPath + '\n' + USAGE)
   const configDir = dirname(configPath)
@@ -202,13 +207,10 @@ async function main() {
     console.error(String(e.message || e) + '\n' + USAGE)
     process.exit(2)
   }
-
   const plugin = resolve(configDir, args.plugin || config.plugin || '.')
   const specPath = resolve(configDir, args.spec || config.spec || 'e2e/spec.mjs')
   const outDir = resolve(configDir, args.out || config.out || '.tmp/e2e')
   await mkdir(outDir, { recursive: true })
-
-  const lane = config.lane || 'browser'
   // 参数校验放在进 lane 之前：非法值应作为用法错误（exit 2），而不是被当成一次 e2e 失败。
   let maxParallel
   try {
@@ -217,31 +219,10 @@ async function main() {
     console.error(String(e.message || e) + '\n' + USAGE)
     process.exit(2)
   }
-  if (lane === 'http')
-    return runHttpLane({
-      config,
-      plugin,
-      specPath,
-      outDir,
-      onDone: () => autoSweep(args, startedAt, [plugin]),
-    })
-  if (lane === 'stdio')
-    return runStdioLaneCli({
-      config: { ...config, maxParallel },
-      plugin,
-      specPath,
-      outDir,
-      onDone: () => autoSweep(args, startedAt, [plugin]),
-    })
-  if (lane === 'desktop')
-    return runDesktopLane({
-      config,
-      plugin,
-      specPath,
-      outDir,
-      onDone: () => autoSweep(args, startedAt, [plugin]),
-    })
+  return { config, plugin, specPath, outDir, maxParallel }
+}
 
+async function runBrowserLane({ args, startedAt, config, plugin, specPath, outDir, maxParallel }) {
   const p = createPerception(outDir)
   let instance
   let browserBox
@@ -358,6 +339,34 @@ async function main() {
   } finally {
     await exitAfterFinalize(finalize, signals, failed)
   }
+}
+
+async function main() {
+  const startedAt = Date.now()
+  const args = parseArgs(process.argv.slice(2))
+  const cwd = process.cwd()
+  const sub = args._[0] || 'run'
+  if (args.help || args.h || sub === 'help') {
+    console.log(USAGE)
+    return
+  }
+  if (args.json) process.env.DSH_E2E_JSON = '1'
+  if (await runUtilitySubcommand(sub, args, cwd)) return
+  if (sub !== 'run') {
+    throw new Error(
+      `未知子命令: ${sub}（可用: run | print-skill | install-skill | init | mock-server | install-browser）`,
+    )
+  }
+
+  const runCtx = await loadRunContext(args, cwd)
+  const { config, plugin, specPath, outDir, maxParallel } = runCtx
+  const lane = config.lane || 'browser'
+  const onDone = () => autoSweep(args, startedAt, [plugin])
+  if (lane === 'http') return runHttpLane({ config, plugin, specPath, outDir, onDone })
+  if (lane === 'stdio')
+    return runStdioLaneCli({ config: { ...config, maxParallel }, plugin, specPath, outDir, onDone })
+  if (lane === 'desktop') return runDesktopLane({ config, plugin, specPath, outDir, onDone })
+  return runBrowserLane({ args, startedAt, ...runCtx })
 }
 
 const SKILL_PATH = fileURLToPath(new URL('../skill/SKILL.md', import.meta.url))

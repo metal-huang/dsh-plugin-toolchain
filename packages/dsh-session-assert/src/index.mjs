@@ -1,3 +1,4 @@
+// @ts-check
 // dsh-session-assert：解码 DSH 多帧 zstd 会话日志 + 结构化断言（薄封装；不重写官方 session 查询）。
 import { readFileSync, statSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,17 +7,16 @@ import * as zlib from 'node:zlib'
 // Node 的 zstd API 自 v23.8.0 / v22.15.0 才有（官方文档标注）。缺失时给出可行动报错，
 // 而不是在 import 期直接抛 "SyntaxError: The requested module 'node:zlib' does not provide an export"。
 const zstdDecompressSync = zlib.zstdDecompressSync
+let zstdMissingMsg = ''
 if (typeof zstdDecompressSync !== 'function') {
-  const msg =
+  zstdMissingMsg =
     `dsh-session-assert 需要 Node 的 zstd 支持（node:zlib.zstdDecompressSync），` +
     `当前 Node ${process.versions.node} 没有该 API。请升级到 Node >= 22.15.0（或 >= 23.8.0）。`
-  // 只在真正用到解码时抛，避免仅 import 断言函数也被阻断。
-  globalThis.__DSH_SESSION_ASSERT_NO_ZSTD__ = msg
 }
 
 function needZstd() {
   if (typeof zstdDecompressSync === 'function') return zstdDecompressSync
-  throw new Error(globalThis.__DSH_SESSION_ASSERT_NO_ZSTD__ || '当前 Node 不支持 zstd')
+  throw new Error(zstdMissingMsg || '当前 Node 不支持 zstd')
 }
 
 const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])

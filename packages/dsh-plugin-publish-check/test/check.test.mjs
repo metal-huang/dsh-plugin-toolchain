@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { checkPublish, entriesMissingFromTarball } from '../src/index.mjs'
+import { checkPublish, entriesMissingFromTarball, extractNpmPackReport } from '../src/index.mjs'
 
 test('健康的插件包：无错误', () => {
   const d = mkdtempSync(join(tmpdir(), 'pc-'))
@@ -277,4 +277,18 @@ test('缺 README.md 与 author 时发出 warn', (t) => {
   assert.deepEqual(r.errors, [])
   assert.ok(r.warnings.includes('author'))
   assert.ok(r.warnings.includes('README.md'))
+})
+
+test('extractNpmPackReport 兼容 npm 10/11 数组、单对象与 npm 12 keyed 对象，非法结构返回 null', () => {
+  const sample = {
+    filename: 'x-1.0.0.tgz',
+    files: [{ path: 'package.json' }, { path: 'index.js' }],
+  }
+  assert.deepEqual(extractNpmPackReport([sample]), sample)
+  assert.deepEqual(extractNpmPackReport(sample), sample)
+  assert.deepEqual(extractNpmPackReport({ '@scope/x': sample }), sample)
+  assert.equal(extractNpmPackReport({}), null)
+  assert.equal(extractNpmPackReport([]), null)
+  assert.equal(extractNpmPackReport({ '@scope/x': { filename: 'no-files.tgz' } }), null)
+  assert.equal(extractNpmPackReport(null), null)
 })

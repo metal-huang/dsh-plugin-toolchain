@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "skipLibCheck": false,
+    "types": ["node"]
+  },
+  "include": [
+    "packages/*/types/**/*.d.ts",
+    "packages/dsh-isolated-env/src/**/*.mjs",
+    "packages/dsh-plugin-publish-check/src/tar-safe.mjs",
+    "packages/dsh-plugin-publish-check/src/semver-lite.mjs",
+    "packages/dsh-session-assert/src/**/*.mjs"
+  ]
+}

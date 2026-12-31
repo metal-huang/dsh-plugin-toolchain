@@ -14,7 +14,7 @@
 - `gate/`：本仓库自己的门禁脚本与基线。`docs/`：规范与说明（`docs/prd`、`docs/spec` 本地保留、不入库）。
 
 ## 不能破的
-1. **不手改产物**：`client.js` 之类生成物由脚本生成，不入库。
+1. **不手改生成产物**：打包/编译产物由脚本生成，不入库（注：`packages/dsh-plugin-toolchain/client.js` 是零构建手写源码真源，由 `build-client.mjs` 做语法/体积/边界校验，属于受控源码而非生成物）。
 2. **只 add 自己的文件**：`git add <路径>`，不用 `git add -A`；提交前 `git diff --cached --stat` 逐条核对。
 3. **提交前跑 `pnpm run check`**：lint + 重复代码 + 格式 + 测试全绿再提交。
 4. **发布需明确批准**：未经用户明确允许，绝不 `npm publish` / `changeset publish`。

@@ -166,4 +166,4 @@ export function expect(cond: any, msg?: string): void
 export function expectClose(actual: number, expected: number, tol: number, msg?: string): void
 
 // 根入口也 re-export 了全部浏览器动作（与 ./browser 同一套）。
-export * from './browser'
+export * from './browser.js'

@@ -35,18 +35,112 @@ export function assertFetchAllowedPort(port) {
  * @param {{port?:number,host?:string,sequence?:string[],repeatLast?:boolean,successText?:string,chunkSize?:number,chunkDelayMs?:number,toolName?:string,toolArguments?:string,stallMs?:number}} opts
  * @returns {Promise<{port:number,url:string,requests:any[],close:()=>Promise<void>}>}
  */
-export async function startMockServer(opts = {}) {
+function numOpt(optVal, envKey, fallback) {
+  return optVal ?? Number(process.env[envKey] ?? fallback)
+}
+
+function resolveMockConfig(opts) {
   const host = opts.host ?? '127.0.0.1'
-  const port = opts.port ?? Number(process.env.MOCK_PORT ?? 8123)
+  const port = numOpt(opts.port, 'MOCK_PORT', 8123)
   assertFetchAllowedPort(port)
   const sequence =
     opts.sequence ?? (process.env.MOCK_SEQUENCE ?? 'success').split(',').filter(Boolean)
-  const successText = opts.successText ?? process.env.MOCK_SUCCESS_TEXT ?? '已按指令完成。'
-  const chunkSize = Math.max(1, opts.chunkSize ?? Number(process.env.MOCK_CHUNK_SIZE ?? 1))
-  const chunkDelayMs = opts.chunkDelayMs ?? Number(process.env.MOCK_CHUNK_DELAY_MS ?? 0)
-  const toolName = opts.toolName ?? process.env.MOCK_TOOL_NAME
-  const toolArguments = opts.toolArguments ?? process.env.MOCK_TOOL_ARGS
-  const stallMs = opts.stallMs ?? Number(process.env.MOCK_STALL_MS ?? 600000)
+  return {
+    host,
+    port,
+    sequence,
+    successText: opts.successText ?? process.env.MOCK_SUCCESS_TEXT ?? '已按指令完成。',
+    chunkSize: Math.max(1, numOpt(opts.chunkSize, 'MOCK_CHUNK_SIZE', 1)),
+    chunkDelayMs: numOpt(opts.chunkDelayMs, 'MOCK_CHUNK_DELAY_MS', 0),
+    toolName: opts.toolName ?? process.env.MOCK_TOOL_NAME,
+    toolArguments: opts.toolArguments ?? process.env.MOCK_TOOL_ARGS,
+    stallMs: numOpt(opts.stallMs, 'MOCK_STALL_MS', 600000),
+  }
+}
+
+async function readJsonBody(req) {
+  let raw = ''
+  for await (const c of req) raw += c
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return {}
+  }
+}
+
+function sendNonStreamCompletion(res, { id, model, behavior, cfg }) {
+  const message =
+    behavior === 'tool_call'
+      ? {
+          role: 'assistant',
+          content: null,
+          tool_calls: makeToolCalls(cfg.toolName, cfg.toolArguments),
+        }
+      : { role: 'assistant', content: cfg.successText }
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(
+    JSON.stringify({
+      id,
+      object: 'chat.completion',
+      model,
+      choices: [
+        {
+          index: 0,
+          message,
+          finish_reason: behavior === 'tool_call' ? 'tool_calls' : 'stop',
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+    }),
+  )
+}
+
+async function sendStreamCompletion(req, res, { id, model, behavior, cfg }) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+  })
+  const send = (o) => res.write('data: ' + JSON.stringify(o) + '\n\n')
+  const chunk = (delta, finish = null) => ({
+    id,
+    object: 'chat.completion.chunk',
+    model,
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  })
+
+  send(chunk({ role: 'assistant' }))
+
+  if (behavior === 'stall') {
+    const t = setTimeout(() => {
+      try {
+        res.end()
+      } catch {}
+    }, cfg.stallMs)
+    t.unref?.()
+    req.on('close', () => clearTimeout(t))
+    return
+  }
+  if (behavior === 'tool_call') {
+    send(chunk({ tool_calls: makeToolCallDeltas(cfg.toolName, cfg.toolArguments) }))
+    send(chunk({}, 'tool_calls'))
+    res.write('data: [DONE]\n\n')
+    res.end()
+    return
+  }
+  // success：逐块流式
+  for (let i = 0; i < cfg.successText.length; i += cfg.chunkSize) {
+    send(chunk({ content: cfg.successText.slice(i, i + cfg.chunkSize) }))
+    if (cfg.chunkDelayMs > 0) await sleep(cfg.chunkDelayMs)
+  }
+  send(chunk({}, 'stop'))
+  res.write('data: [DONE]\n\n')
+  res.end()
+}
+
+export async function startMockServer(opts = {}) {
+  const cfg = resolveMockConfig(opts)
+  const { host, port, sequence } = cfg
   const requests = []
   let index = 0
   const pick = () => {
@@ -75,87 +169,16 @@ export async function startMockServer(opts = {}) {
       return
     }
     if (req.method === 'POST' && /\/chat\/completions$/.test(url.pathname)) {
-      let raw = ''
-      for await (const c of req) raw += c
-      let body = {}
-      try {
-        body = JSON.parse(raw)
-      } catch {}
+      const body = await readJsonBody(req)
       const behavior = pick()
       const model = body?.model ?? 'mock/echo'
       const id = 'chatcmpl-mock-' + Date.now()
       requests.push({ behavior, model })
-      const stream = body?.stream !== false
-      const text = successText
-
-      if (!stream) {
-        const message =
-          behavior === 'tool_call'
-            ? {
-                role: 'assistant',
-                content: null,
-                tool_calls: makeToolCalls(toolName, toolArguments),
-              }
-            : { role: 'assistant', content: text }
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            model,
-            choices: [
-              {
-                index: 0,
-                message,
-                finish_reason: behavior === 'tool_call' ? 'tool_calls' : 'stop',
-              },
-            ],
-            usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
-          }),
-        )
+      if (body?.stream === false) {
+        sendNonStreamCompletion(res, { id, model, behavior, cfg })
         return
       }
-
-      res.writeHead(200, {
-        'content-type': 'text/event-stream',
-        'cache-control': 'no-cache',
-        connection: 'keep-alive',
-      })
-      const send = (o) => res.write('data: ' + JSON.stringify(o) + '\n\n')
-      const chunk = (delta, finish = null) => ({
-        id,
-        object: 'chat.completion.chunk',
-        model,
-        choices: [{ index: 0, delta, finish_reason: finish }],
-      })
-
-      send(chunk({ role: 'assistant' }))
-
-      if (behavior === 'stall') {
-        const t = setTimeout(() => {
-          try {
-            res.end()
-          } catch {}
-        }, stallMs)
-        t.unref?.()
-        req.on('close', () => clearTimeout(t))
-        return
-      }
-      if (behavior === 'tool_call') {
-        send(chunk({ tool_calls: makeToolCallDeltas(toolName, toolArguments) }))
-        send(chunk({}, 'tool_calls'))
-        res.write('data: [DONE]\n\n')
-        res.end()
-        return
-      }
-      // success：逐块流式
-      for (let i = 0; i < text.length; i += chunkSize) {
-        send(chunk({ content: text.slice(i, i + chunkSize) }))
-        if (chunkDelayMs > 0) await sleep(chunkDelayMs)
-      }
-      send(chunk({}, 'stop'))
-      res.write('data: [DONE]\n\n')
-      res.end()
+      await sendStreamCompletion(req, res, { id, model, behavior, cfg })
       return
     }
     res.writeHead(404, { 'content-type': 'text/plain' })

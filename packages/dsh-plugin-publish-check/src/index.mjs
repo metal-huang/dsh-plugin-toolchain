@@ -162,6 +162,27 @@ function collectEntryTargets(pkg) {
   return targets
 }
 
+function extractAuthorName(author) {
+  if (typeof author === 'string') return author.trim()
+  if (author && typeof author === 'object' && typeof author.name === 'string') {
+    return author.name.trim()
+  }
+  return ''
+}
+
+function checkRepositoryField(repository, add) {
+  if (!repository) {
+    add('warn', 'repository', '缺失', '补 repository 与 directory')
+    return
+  }
+  const url = typeof repository === 'string' ? repository : repository.url || ''
+  if (/<[^>]*>|your-org|example\.com/i.test(url)) {
+    add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
+  } else {
+    add('ok', 'repository', url)
+  }
+}
+
 function checkMetadata(dir, pkg, add) {
   if (pkg.name) add('ok', 'name', pkg.name)
   else add('error', 'name', '缺失')
@@ -173,23 +194,14 @@ function checkMetadata(dir, pkg, add) {
     add('error', 'private', 'private:true 会阻止发布', '去掉 private 或设 false')
   } else add('ok', 'private', '不是 private')
   const hasLicense =
-    !!pkg.license || ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
+    Boolean(pkg.license) ||
+    ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].some((f) => existsSync(join(dir, f)))
   if (hasLicense) add('ok', 'license', pkg.license || 'LICENSE 文件')
   else add('warn', 'license', '无 license 字段/文件', '加 license 字段与 LICENSE')
-  if (pkg.repository) {
-    const url = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url || ''
-    if (/<[^>]*>|your-org|example\.com/i.test(url)) {
-      add('warn', 'repository', '仍是占位符: ' + url, '发布前换真实仓库地址')
-    } else add('ok', 'repository', url)
-  } else add('warn', 'repository', '缺失', '补 repository 与 directory')
+  checkRepositoryField(pkg.repository, add)
   if (pkg.description) add('ok', 'description')
   else add('warn', 'description', '缺失')
-  const authorName =
-    typeof pkg.author === 'string'
-      ? pkg.author.trim()
-      : pkg.author && typeof pkg.author === 'object' && typeof pkg.author.name === 'string'
-        ? pkg.author.name.trim()
-        : ''
+  const authorName = extractAuthorName(pkg.author)
   if (authorName) add('ok', 'author', authorName)
   else add('warn', 'author', '缺失', '补 author 字段（否则 npm 展示 Author: null）')
 }
@@ -372,17 +384,36 @@ function trySafeLegacyPack(dir, pkg, targets, noopShell, add) {
   return { handled: true, packed: null }
 }
 
+/**
+ * 解析 `npm pack --json` / `npm pack --dry-run --json` 输出，兼容：
+ * - npm 10/11 数组形态：`[{ filename, files: [...] }]`
+ * - 单对象形态：`{ filename, files: [...] }`
+ * - npm 12 包名 keyed 形态：`{ "<pkg>": { filename, files: [...] } }`
+ * 找不到带 `files` 数组的条目时返回 null，避免静默退化为空列表。
+ */
+export function extractNpmPackReport(parsed) {
+  const isEntry = (v) => Boolean(v && typeof v === 'object' && Array.isArray(v.files))
+  if (Array.isArray(parsed)) return parsed.find(isEntry) ?? null
+  if (isEntry(parsed)) return parsed
+  if (parsed && typeof parsed === 'object') {
+    const match = Object.values(parsed).find(isEntry)
+    if (match) return match
+  }
+  return null
+}
+
 function parsePackDryRunFiles(stdout, add) {
   try {
     const parsed = JSON.parse(stdout)
-    const entry = Array.isArray(parsed) ? parsed[0] : parsed
-    return (entry?.files || []).map((f) => f.path)
+    const entry = extractNpmPackReport(parsed)
+    if (!entry) throw new Error('missing files array in npm pack JSON')
+    return entry.files.map((f) => f.path)
   } catch {
     add(
       'error',
       'npm pack --dry-run',
       '无法解析 npm pack --dry-run --json 输出',
-      '检查生命周期脚本是否污染了 stdout',
+      '检查生命周期脚本是否污染了 stdout，或 npm pack JSON 结构是否兼容',
     )
     return null
   }
