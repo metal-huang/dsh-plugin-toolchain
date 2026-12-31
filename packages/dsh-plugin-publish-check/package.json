@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-publish-check",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": false,
   "license": "MIT",
   "author": {
@@ -55,6 +55,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "dsh-plugin-compat": "^0.2.14"
+    "dsh-plugin-compat": "^0.2.15"
   }
 }
