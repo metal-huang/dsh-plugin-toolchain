@@ -1,8 +1,8 @@
 // 仅供测试使用：统一隔离 TEMP、假 dsh shim 与子进程输出收集，避免各回归测试复制安全夹具。
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 /** 建一个带独立 TEMP/TMP/TMPDIR 的夹具；清除会指向真实 home 或改变清理行为的环境。 */
 export function createIsolatedTemp(prefix) {
@@ -80,6 +80,19 @@ export async function runNodeScript(script, env, extraEnv = {}) {
 }
 
 export function normalizeHomePath(path) {
-  const value = resolve(path)
+  let cursor = resolve(path)
+  const tail = []
+  for (;;) {
+    try {
+      cursor = realpathSync.native(cursor)
+      break
+    } catch {
+      const parent = dirname(cursor)
+      if (parent === cursor) break
+      tail.push(basename(cursor))
+      cursor = parent
+    }
+  }
+  const value = tail.length ? join(cursor, ...tail.reverse()) : cursor
   return process.platform === 'win32' ? value.toLowerCase() : value
 }

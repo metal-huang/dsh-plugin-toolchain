@@ -45,17 +45,53 @@ export function redact(value) {
   return value
 }
 
-export function collectRepro({ out = '.', plugin = null, profileDir = null, dshCli = null, logs = null, note = null } = {}) {
-  const ts = new Date().toISOString().replace(/[:.]/g, '-')
-  const dir = resolve(out, 'dsh-repro-' + ts)
-  mkdirSync(dir, { recursive: true })
-  const files = []
-  const write = (name, data) => {
-    const body = typeof data === 'string' ? redactString(data) : JSON.stringify(redact(data), null, 2)
-    writeFileSync(join(dir, name), body)
-    files.push(name)
+function collectDshInfo(dshCli) {
+  try {
+    const v = detectVersion(dshCli)
+    return { cli: dshCli, version: v.version, ok: v.ok }
+  } catch (e) {
+    return { cli: dshCli, error: String((e && e.message) || e) }
   }
+}
 
+function attachGitHead(manifest, plugin) {
+  // gitHead 必须取"被复现对象"所在仓库；无 --plugin 或非 git 时**不**退化到工具仓库，明确留空并注明。
+  if (!plugin) {
+    manifest.gitHead = null
+    manifest.gitHeadNote = '未提供 --plugin，未采集 gitHead（不误取工具仓库）'
+    return
+  }
+  const g = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', cwd: resolve(plugin) })
+  if (g.status === 0) {
+    manifest.gitHead = (g.stdout || '').trim()
+  } else {
+    manifest.gitHead = null
+    manifest.gitHeadNote = '插件目录不是 git 仓库，未采集 gitHead'
+  }
+}
+
+function writeJsonOrText(write, name, filePath) {
+  try {
+    write(name, JSON.parse(readFileSync(filePath, 'utf8')))
+  } catch {
+    write(name, readFileSync(filePath, 'utf8'))
+  }
+}
+
+function collectPluginLogs(logs, write) {
+  if (!logs || !existsSync(logs)) return
+  let found = 0
+  for (const n of ['summary.json', 'events.json']) {
+    const p = join(resolve(logs), n)
+    if (existsSync(p)) {
+      writeJsonOrText(write, 'logs-' + n, p)
+      found++
+    }
+  }
+  if (!found) write('logs-README.txt', '未找到 summary.json/events.json（该目录可能不是 e2e 产物）')
+}
+
+function buildReproManifest({ dshCli, plugin, note }) {
   const manifest = {
     tool: 'dsh-plugin-repro',
     toolVersion: SELF_VERSION,
@@ -65,47 +101,17 @@ export function collectRepro({ out = '.', plugin = null, profileDir = null, dshC
     arch: process.arch,
     cwd: process.cwd(),
   }
-  if (dshCli) {
-    try {
-      const v = detectVersion(dshCli)
-      manifest.dsh = { cli: dshCli, version: v.version, ok: v.ok }
-    } catch (e) {
-      manifest.dsh = { cli: dshCli, error: String((e && e.message) || e) }
-    }
-  }
-  // gitHead 必须取"被复现对象"所在仓库；无 --plugin 或非 git 时**不**退化到工具仓库，明确留空并注明。
-  if (plugin) {
-    const gitCwd = resolve(plugin)
-    const g = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', cwd: gitCwd })
-    if (g.status === 0) manifest.gitHead = (g.stdout || '').trim()
-    else {
-      manifest.gitHead = null
-      manifest.gitHeadNote = '插件目录不是 git 仓库，未采集 gitHead'
-    }
-  } else {
-    manifest.gitHead = null
-    manifest.gitHeadNote = '未提供 --plugin，未采集 gitHead（不误取工具仓库）'
-  }
+  if (dshCli) manifest.dsh = collectDshInfo(dshCli)
+  attachGitHead(manifest, plugin)
   if (note) manifest.note = note
-  write('manifest.json', manifest)
+  return manifest
+}
 
-  write('env.json', {
-    DSH_CLI: dshCli || process.env.DSH_CLI || null,
-    DSH_E2E_HOME: process.env.DSH_E2E_HOME || null,
-    cwd: process.cwd(),
-  })
-
+function collectOptionalContext({ plugin, profileDir, logs }, write) {
   if (plugin) {
     const pj = join(resolve(plugin), 'package.json')
-    if (existsSync(pj)) {
-      try {
-        write('plugin.package.json', JSON.parse(readFileSync(pj, 'utf8')))
-      } catch {
-        write('plugin.package.json', readFileSync(pj, 'utf8'))
-      }
-    }
+    if (existsSync(pj)) writeJsonOrText(write, 'plugin.package.json', pj)
   }
-
   if (profileDir) {
     try {
       write('profile-checks.json', runFileChecks(resolve(profileDir), { plugin: null }))
@@ -113,24 +119,35 @@ export function collectRepro({ out = '.', plugin = null, profileDir = null, dshC
       write('profile-checks.json', { error: String((e && e.message) || e) })
     }
   }
+  collectPluginLogs(logs, write)
+}
 
-  if (logs && existsSync(logs)) {
-    const names = ['summary.json', 'events.json']
-    let found = 0
-    for (const n of names) {
-      const p = join(resolve(logs), n)
-      if (existsSync(p)) {
-        try {
-          write('logs-' + n, JSON.parse(readFileSync(p, 'utf8')))
-        } catch {
-          write('logs-' + n, readFileSync(p, 'utf8'))
-        }
-        found++
-      }
-    }
-    if (!found) write('logs-README.txt', '未找到 summary.json/events.json（该目录可能不是 e2e 产物）')
+export function collectRepro({
+  out = '.',
+  plugin = null,
+  profileDir = null,
+  dshCli = null,
+  logs = null,
+  note = null,
+} = {}) {
+  const ts = new Date().toISOString().replace(/[:.]/g, '-')
+  const dir = resolve(out, 'dsh-repro-' + ts)
+  mkdirSync(dir, { recursive: true })
+  const files = []
+  const write = (name, data) => {
+    const body =
+      typeof data === 'string' ? redactString(data) : JSON.stringify(redact(data), null, 2)
+    writeFileSync(join(dir, name), body)
+    files.push(name)
   }
 
+  write('manifest.json', buildReproManifest({ dshCli, plugin, note }))
+  write('env.json', {
+    DSH_CLI: dshCli || process.env.DSH_CLI || null,
+    DSH_E2E_HOME: process.env.DSH_E2E_HOME || null,
+    cwd: process.cwd(),
+  })
+  collectOptionalContext({ plugin, profileDir, logs }, write)
   write(
     'README.txt',
     'DSH 复现包（dsh-plugin-repro 生成）：含版本/环境（脱敏）/插件 package.json/诊断/可选日志。' +

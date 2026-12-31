@@ -14,16 +14,14 @@ import {
   runAsyncDsh,
 } from './async-proc.mjs'
 import {
-  AUDIT_OUTPUT_SCHEMA,
   MAX_AUDIT_TIMEOUT_MS,
-  SECURITY_SUMMARY_SCHEMA,
   runAuditPackage as runAuditPackageCore,
   summarizeSecurityReport,
   validateAuditRegistryUrl,
 } from './audit-tool.mjs'
-import { PLAN_TOOL_OUTPUT_SCHEMAS, buildPlanningToolDefs } from './adapters/plan-tools.mjs'
+import { buildPlanningToolDefs } from './adapters/plan-tools.mjs'
+import { TOOL_OUTPUT_SCHEMAS, TOOL_PARAMETER_SCHEMAS } from './tool-schemas.mjs'
 
-const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
 const PACK_SKIPPED_NOTE =
   'Static filesystem checks only (no npm lifecycle scripts executed). To verify tarball packing, run: npx dsh-plugin-toolchain publish-check --dir <dir> --pack'
 
@@ -39,51 +37,6 @@ const COMPAT_META = (() => {
     return { enginesRange: '>=0.2.2-rc.5', testedOn: [] }
   }
 })()
-
-const CHECK_ITEM_SCHEMA = (statuses) => ({
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    status: { type: 'string', enum: statuses },
-    name: { type: 'string' },
-    detail: { type: 'string' },
-    fix: { type: 'string' },
-  },
-  required: ['status', 'name', 'detail', 'fix'],
-})
-
-const MANIFEST_OBJECT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    name: NULLABLE_STRING,
-    version: NULLABLE_STRING,
-    enginesDsh: NULLABLE_STRING,
-    enginesNode: NULLABLE_STRING,
-    hasBundle: { type: 'boolean' },
-    patchPath: NULLABLE_STRING,
-    patchExists: { type: 'boolean' },
-    hasClient: { type: 'boolean' },
-    clientEntry: NULLABLE_STRING,
-    clientExists: { type: 'boolean' },
-    testedOn: { type: 'array', items: { type: 'string' } },
-    issues: { type: 'array', items: { type: 'string' } },
-  },
-  required: [
-    'name',
-    'version',
-    'enginesDsh',
-    'enginesNode',
-    'hasBundle',
-    'patchPath',
-    'patchExists',
-    'hasClient',
-    'clientEntry',
-    'clientExists',
-    'testedOn',
-    'issues',
-  ],
-}
 
 function isPlainRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -756,181 +709,6 @@ export function runPreflight({ dir, baseCwd = null } = {}) {
   })
 }
 
-export const TOOL_OUTPUT_SCHEMAS = Object.freeze({
-  dsh_toolchain_diagnose: {
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      ok: { type: 'boolean' },
-      isProfileDir: { type: 'boolean' },
-      resolvedDir: { type: 'string' },
-      plugin: NULLABLE_STRING,
-      issueCount: { type: 'integer' },
-      noteCount: { type: 'integer' },
-      issues: { type: 'array', items: { type: 'string' } },
-      notes: { type: 'array', items: { type: 'string' } },
-      checks: { type: 'array', items: CHECK_ITEM_SCHEMA(['ok', 'warn', 'bad']) },
-      dshVersion: NULLABLE_STRING,
-      dumpStatus: {
-        type: 'string',
-        enum: ['not_requested', 'ok', 'warnings', 'skipped', 'failed', 'unavailable'],
-      },
-      dumpReason: NULLABLE_STRING,
-      dumpWarnings: { type: 'array', items: { type: 'string' } },
-      summary: { type: 'string' },
-    },
-    required: [
-      'ok',
-      'isProfileDir',
-      'resolvedDir',
-      'plugin',
-      'issueCount',
-      'noteCount',
-      'issues',
-      'notes',
-      'checks',
-      'dshVersion',
-      'dumpStatus',
-      'dumpReason',
-      'dumpWarnings',
-      'summary',
-    ],
-  },
-  dsh_toolchain_publish_check: {
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      ok: { type: 'boolean' },
-      resolvedDir: { type: 'string' },
-      mode: { type: 'string', const: 'static' },
-      packSkippedNote: { type: 'string' },
-      errorCount: { type: 'integer' },
-      warningCount: { type: 'integer' },
-      errors: { type: 'array', items: { type: 'string' } },
-      warnings: { type: 'array', items: { type: 'string' } },
-      checks: { type: 'array', items: CHECK_ITEM_SCHEMA(['ok', 'warn', 'error']) },
-      security: SECURITY_SUMMARY_SCHEMA,
-      summary: { type: 'string' },
-    },
-    required: [
-      'ok',
-      'resolvedDir',
-      'mode',
-      'packSkippedNote',
-      'errorCount',
-      'warningCount',
-      'errors',
-      'warnings',
-      'checks',
-      'security',
-      'summary',
-    ],
-  },
-  dsh_toolchain_audit_package: AUDIT_OUTPUT_SCHEMA,
-  dsh_toolchain_compat: {
-    oneOf: [
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          ok: { type: 'boolean' },
-          mode: { type: 'string', const: 'manifest' },
-          verdict: { type: 'string', enum: ['OK', 'INVALID_MANIFEST'] },
-          summary: { type: 'string' },
-          resolvedDir: { type: 'string' },
-          manifest: MANIFEST_OBJECT_SCHEMA,
-        },
-        required: ['ok', 'mode', 'verdict', 'summary', 'resolvedDir', 'manifest'],
-      },
-      {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          ok: { type: 'boolean' },
-          mode: { type: 'string', const: 'runtime' },
-          verdict: {
-            type: 'string',
-            enum: ['OK', 'COMPATIBLE_UNTESTED', 'UNSUPPORTED', 'UNKNOWN', 'UNAVAILABLE'],
-          },
-          summary: { type: 'string' },
-          dshCli: NULLABLE_STRING,
-          cliSource: { type: 'string', enum: ['explicit', 'env', 'path', 'none'] },
-          version: NULLABLE_STRING,
-          capabilities: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              hasDumpConfig: { type: 'boolean' },
-              hasDumpConfigSchema: { type: 'boolean' },
-              hasPluginCommand: { type: 'boolean' },
-              enginesRange: { type: 'string' },
-              testedOn: { type: 'array', items: { type: 'string' } },
-              satisfiesRange: { type: 'boolean' },
-            },
-            required: [
-              'hasDumpConfig',
-              'hasDumpConfigSchema',
-              'hasPluginCommand',
-              'enginesRange',
-              'testedOn',
-              'satisfiesRange',
-            ],
-          },
-        },
-        required: [
-          'ok',
-          'mode',
-          'verdict',
-          'summary',
-          'dshCli',
-          'cliSource',
-          'version',
-          'capabilities',
-        ],
-      },
-    ],
-  },
-  dsh_toolchain_preflight: {
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      ok: { type: 'boolean' },
-      status: { type: 'string', enum: ['ok', 'mismatch', 'skipped_no_node_modules'] },
-      checked: { type: 'boolean' },
-      resolvedDir: { type: 'string' },
-      platform: { type: 'string' },
-      hasNodeModules: { type: 'boolean' },
-      problemCount: { type: 'integer' },
-      problems: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            type: { type: 'string' },
-            pkg: { type: 'string' },
-            detail: { type: 'string' },
-          },
-          required: ['type', 'pkg', 'detail'],
-        },
-      },
-      summary: { type: 'string' },
-    },
-    required: [
-      'ok',
-      'status',
-      'checked',
-      'resolvedDir',
-      'platform',
-      'hasNodeModules',
-      'problemCount',
-      'problems',
-      'summary',
-    ],
-  },
-  ...PLAN_TOOL_OUTPUT_SCHEMAS,
-})
-
 function buildTool(spec) {
   const {
     name,
@@ -976,23 +754,7 @@ export function createToolchainTools(ctx = null) {
       name: 'dsh_toolchain_diagnose',
       description:
         'Read-only diagnosis of why a DSH plugin installed in a target DSH profile directory is not taking effect. Inspects profile dependencies, links, dsh.bundle, cordis.patch.yml, client entry, and optional async --dump-config warnings (15s timeout, cancellable via signal).',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          profileDir: {
-            type: 'string',
-            description: 'Non-empty path to the target DSH profile directory.',
-          },
-          plugin: { type: 'string', description: 'Optional plugin package name to inspect.' },
-          dshCli: { type: 'string', description: 'Optional dsh CLI command or path.' },
-          dump: {
-            type: 'boolean',
-            description: 'Also run async read-only `dsh --dump-config` (default false).',
-          },
-        },
-        required: ['profileDir'],
-      },
+      parameters: TOOL_PARAMETER_SCHEMAS.dsh_toolchain_diagnose,
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_diagnose,
       timeoutMs: DEFAULT_PROC_TIMEOUT_MS,
       isConcurrencySafe: (args) => !args?.dump && !optionalNonEmpty(args?.dshCli),
@@ -1012,17 +774,7 @@ export function createToolchainTools(ctx = null) {
       name: 'dsh_toolchain_publish_check',
       description:
         'Pure filesystem static read-only validation of a DSH plugin directory against npm publish and DSH bundle contracts (metadata, bin shebangs, exports, files, cordis.patch.yml, client bundle). Never executes npm lifecycle scripts; use CLI `--pack` in a terminal for tarball dry-run.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          dir: {
-            type: 'string',
-            description:
-              'Target plugin package directory (defaults to session cwd when available).',
-          },
-        },
-      },
+      parameters: TOOL_PARAMETER_SCHEMAS.dsh_toolchain_publish_check,
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_publish_check,
       isConcurrencySafe: () => true,
       run: (args, exec) =>
@@ -1040,27 +792,7 @@ export function createToolchainTools(ctx = null) {
       name: 'dsh_toolchain_compat',
       description:
         'Read-only DSH compatibility check. mode="manifest" (default, pure FS, concurrency-safe) validates a plugin package manifest; mode="runtime" asynchronously probes `dsh --version` and CLI capabilities with cancellation and 15s timeout without creating temp directories.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          mode: {
-            type: 'string',
-            enum: ['manifest', 'runtime'],
-            description:
-              'Inspection mode: "manifest" (default, pure FS) or "runtime" (async CLI probe).',
-          },
-          dir: {
-            type: 'string',
-            description:
-              'Plugin package directory for mode="manifest" (defaults to session cwd when available).',
-          },
-          dshCli: {
-            type: 'string',
-            description: 'Optional dsh CLI command or path for mode="runtime".',
-          },
-        },
-      },
+      parameters: TOOL_PARAMETER_SCHEMAS.dsh_toolchain_compat,
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_compat,
       timeoutMs: DEFAULT_PROC_TIMEOUT_MS,
       isConcurrencySafe: (args) => (args?.mode ?? 'manifest') === 'manifest',
@@ -1082,17 +814,7 @@ export function createToolchainTools(ctx = null) {
       name: 'dsh_toolchain_preflight',
       description:
         'Pure filesystem read-only cross-OS native node_modules preflight check using dsh-plugin-gate-kit. Reports status="skipped_no_node_modules" with checked=false when node_modules is absent.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          dir: {
-            type: 'string',
-            description:
-              'Target directory containing node_modules (defaults to session cwd when available).',
-          },
-        },
-      },
+      parameters: TOOL_PARAMETER_SCHEMAS.dsh_toolchain_preflight,
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_preflight,
       isConcurrencySafe: () => true,
       run: (args, exec) =>
@@ -1109,35 +831,7 @@ export function createToolchainTools(ctx = null) {
       name: 'dsh_toolchain_audit_package',
       description:
         'Read-only offline security and publish audit for a remote npm package (safe zero-execution tarball extraction) or a local plugin directory. Detects native binaries (including disguised magic bytes), script executables, wasm, install lifecycle scripts, bundled node_modules, native deps, and optional static transitive install-script trees.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          packageSpec: {
-            type: 'string',
-            description:
-              'Remote npm package spec (e.g. "dsh-ops" or "@scope/pkg@1.2.3"). Mutually exclusive with dir.',
-          },
-          dir: {
-            type: 'string',
-            description: 'Local plugin directory to audit. Mutually exclusive with packageSpec.',
-          },
-          depsTree: {
-            type: 'boolean',
-            description:
-              'Recursively inspect transitive preinstall/install/postinstall hooks via static packument GETs (default false).',
-          },
-          registry: {
-            type: 'string',
-            description:
-              'Optional npm registry URL (https:// or loopback http://127.0.0.1|localhost only; defaults to https://registry.npmjs.org).',
-          },
-          timeoutMs: {
-            type: 'integer',
-            description: 'Request timeout budget in milliseconds (1000..60000, default 15000).',
-          },
-        },
-      },
+      parameters: TOOL_PARAMETER_SCHEMAS.dsh_toolchain_audit_package,
       outputSchema: TOOL_OUTPUT_SCHEMAS.dsh_toolchain_audit_package,
       timeoutMs: MAX_AUDIT_TIMEOUT_MS,
       isConcurrencySafe: () => true,
@@ -1200,4 +894,4 @@ export function readCompatPackageMeta() {
   return { ...COMPAT_META, testedOn: [...COMPAT_META.testedOn] }
 }
 
-export { validateAuditRegistryUrl }
+export { TOOL_OUTPUT_SCHEMAS, validateAuditRegistryUrl }

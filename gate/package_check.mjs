@@ -34,6 +34,15 @@ function hasConsumerResolveEntry(pkg) {
   return walk(root)
 }
 
+function readAuthorName(author) {
+  if (typeof author === 'string') return author.trim()
+  return String(author?.name || '').trim()
+}
+
+function readBugsUrl(bugs) {
+  return typeof bugs === 'string' ? bugs : bugs?.url
+}
+
 function checkIdentity(pkg, name) {
   // OIDC 会严格比对 provenance 里的仓库与 package.json repository；不一致直接 ENEEDAUTH。
   if (pkg.repository?.url !== rootRepo) fail(name, `repository.url 必须等于 ${rootRepo}`)
@@ -42,13 +51,11 @@ function checkIdentity(pkg, name) {
   }
   if (pkg.publishConfig?.access !== 'public') fail(name, 'publishConfig.access 必须为 public')
   if (!pkg.engines?.node) fail(name, '缺 engines.node（zstd/OIDC 均有 Node 下限）')
-  const authorName =
-    typeof pkg.author === 'string' ? pkg.author.trim() : String(pkg.author?.name || '').trim()
-  if (!authorName) fail(name, '缺 author 字段（npm 会展示 Author: null）')
+  if (!readAuthorName(pkg.author)) fail(name, '缺 author 字段（npm 会展示 Author: null）')
   if (typeof pkg.homepage !== 'string' || !/^https:\/\//.test(pkg.homepage)) {
     fail(name, '缺 https:// homepage 字段')
   }
-  const bugsUrl = typeof pkg.bugs === 'string' ? pkg.bugs : pkg.bugs?.url
+  const bugsUrl = readBugsUrl(pkg.bugs)
   if (typeof bugsUrl !== 'string' || !/^https:\/\//.test(bugsUrl)) {
     fail(name, '缺 https:// bugs.url 字段')
   }

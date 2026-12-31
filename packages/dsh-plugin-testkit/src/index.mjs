@@ -104,7 +104,7 @@ export function loadClientModule(source, { id = 'plugin', extraRequire = {} } = 
   sandbox.window = sandbox
   sandbox.globalThis = sandbox
   sandbox.__ModuleLoader__ = {
-    load({ id: lid, factory }) {
+    load({ factory }) {
       loaded = true
       captured = factory(fakeRequire)
     },

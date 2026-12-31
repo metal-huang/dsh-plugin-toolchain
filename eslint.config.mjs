@@ -79,7 +79,7 @@ export default [
     // ③ dsh-plugin-publish-check 独立包的离线 tarball 验货临时目录（该文件内已加本地路径守卫）；
     // ④ 测试文件清各自的临时夹具。
     files: [
-      'packages/dsh-isolated-env/src/index.mjs',
+      'packages/dsh-isolated-env/src/safe-fs.mjs',
       'packages/dsh-plugin-compat/src/capabilities.mjs',
       'packages/dsh-plugin-publish-check/src/security.mjs',
       'packages/*/test/**/*.mjs',

@@ -39,7 +39,12 @@ if (sub === 'preflight') {
   }
   console.log('[preflight] 平台原生包不匹配：')
   problems.forEach((p) => console.log('  - ' + p.pkg + ': ' + p.detail))
-  console.log('修复：在【当前系统】npm ci 重装；不要改 package.json/lock。')
+  const reinstallCmd = existsSync(join(dir, 'pnpm-lock.yaml'))
+    ? 'pnpm install --frozen-lockfile'
+    : existsSync(join(dir, 'yarn.lock'))
+      ? 'yarn install --frozen-lockfile'
+      : 'npm ci'
+  console.log(`修复：在【当前系统】执行 ${reinstallCmd} 重装；不要改 package.json/lock。`)
   process.exit(1)
 } else if (sub === 'init') {
   const gateDir = join(dir, 'gate')

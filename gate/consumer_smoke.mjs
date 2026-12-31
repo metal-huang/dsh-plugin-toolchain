@@ -3,7 +3,11 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { binEntries, findSecondaryRootReadmes } from 'dsh-plugin-publish-check'
+import {
+  binEntries,
+  extractNpmPackReport,
+  findSecondaryRootReadmes,
+} from 'dsh-plugin-publish-check'
 import { createTempHome, safeRemoveHome } from 'dsh-isolated-env'
 import { ROOT } from './lib.mjs'
 
@@ -69,7 +73,8 @@ try {
     let report
     try {
       const parsed = JSON.parse(r.stdout)
-      report = Array.isArray(parsed) ? parsed[0] : parsed
+      report = extractNpmPackReport(parsed)
+      if (!report) throw new Error('npm pack --json 缺少 files 数组')
     } catch (e) {
       fail(`${pkg.name}: 无法解析 npm pack --json`, e.message)
       continue

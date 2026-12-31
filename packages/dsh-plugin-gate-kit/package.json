@@ -8,7 +8,7 @@
     "url": "https://github.com/metal-huang"
   },
   "type": "module",
-  "description": "Minimum gate bootstrap for DSH plugin repos: cross-OS native-package preflight (jscpd etc. platform mismatch) plus `init` to scaffold a gate/ preflight into a repo. Full four-layer gate (four hooks + three ratchets) is out of this package's scope.",
+  "description": "Reusable quality-gate engine and cross-OS preflight for DSH plugin repos: Conventional Commits, ESLint/jscpd/Prettier baseline ratchets, and native-package preflight.",
   "engines": {
     "dsh": ">=0.2.2-rc.5",
     "node": ">=22.15.0"

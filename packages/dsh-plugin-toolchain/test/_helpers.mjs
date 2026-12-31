@@ -334,3 +334,96 @@ export async function mountPluginsTab(routes) {
   tree = vmClient.render('plugins.tab', tabProps)
   return { vmClient, tabProps, tree }
 }
+
+export const DIR_LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir'
+
+export function makeDanglingDirLink(root, linkPath) {
+  const victim = join(root, `dangling-target-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+  mkdirSync(victim, { recursive: true })
+  symlinkSync(victim, linkPath, DIR_LINK_TYPE)
+  rmSync(victim, { recursive: true, force: true })
+}
+
+export function writeProto(
+  pkgRoot,
+  { pkgName, patchText, exportsMap, clientRel, clientBody } = {},
+) {
+  mkdirSync(pkgRoot, { recursive: true })
+  const pkg = {
+    name: pkgName || '@dsh-local/sample',
+    version: '0.1.0',
+    type: 'module',
+    exports: exportsMap || { '.': './index.js' },
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }
+  writeFileSync(join(pkgRoot, 'package.json'), JSON.stringify(pkg, null, 2))
+  writeFileSync(join(pkgRoot, 'index.js'), 'export function apply() {}\n')
+  writeFileSync(
+    join(pkgRoot, 'cordis.patch.yml'),
+    patchText ?? `- insert:\n    - id: ${pkg.name}:main\n      name: '${pkg.name}'\n`,
+  )
+  if (clientRel) {
+    const abs = join(pkgRoot, clientRel)
+    mkdirSync(join(abs, '..'), { recursive: true })
+    writeFileSync(
+      abs,
+      clientBody ||
+        `window.__ModuleLoader__.load({ id: '${pkg.name}', factory() { return {} } })\n`,
+    )
+  }
+}
+
+export function seedBundle(
+  pkgDir,
+  { name = '@dsh-local/r2', patch, extraPkg = {}, clientJs } = {},
+) {
+  mkdirSync(pkgDir, { recursive: true })
+  const pkg = {
+    name,
+    version: '0.1.0',
+    type: 'module',
+    exports: { '.': './index.js', ...(clientJs ? { './client': './client.js' } : {}) },
+    dsh: {
+      bundle: { patch: './cordis.patch.yml' },
+      ...(clientJs ? { client: { platform: 'web' } } : {}),
+    },
+    ...extraPkg,
+  }
+  writeFileSync(join(pkgDir, 'package.json'), JSON.stringify(pkg, null, 2))
+  writeFileSync(join(pkgDir, 'index.js'), 'export function apply() {}\n')
+  if (patch !== null) {
+    writeFileSync(
+      join(pkgDir, 'cordis.patch.yml'),
+      patch ?? `- insert:\n    - id: '${name}:main'\n      name: '${name}'\n`,
+    )
+  }
+  if (clientJs) writeFileSync(join(pkgDir, 'client.js'), clientJs)
+}
+
+export function writeSimpleBundle(dir, pkgObj, patchText, extraFiles = {}) {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(pkgObj, null, 2))
+  if (patchText !== null) {
+    const patchRel =
+      typeof pkgObj.dsh?.bundle?.patch === 'string'
+        ? pkgObj.dsh.bundle.patch.replace(/^\.\//, '')
+        : 'cordis.patch.yml'
+    writeFileSync(join(dir, patchRel), patchText)
+  }
+  for (const [rel, body] of Object.entries(extraFiles)) {
+    const abs = join(dir, rel)
+    mkdirSync(join(abs, '..'), { recursive: true })
+    writeFileSync(abs, body)
+  }
+}
+
+export async function postRoute(routes, path, body) {
+  const res = await routes.get(path).fetch(
+    new Request(`http://127.0.0.1${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  )
+  return { status: res.status, body: await res.json() }
+}

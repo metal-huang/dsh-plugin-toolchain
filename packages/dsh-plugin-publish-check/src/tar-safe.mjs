@@ -1,3 +1,4 @@
+// @ts-check
 // 纯 Node 安全 ustar/PAX tar.gz 解包器：零 shell 拼接，严防路径穿越、绝对路径与符号链接逃逸。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, posix, resolve, sep } from 'node:path'
@@ -106,7 +107,12 @@ function applyEntryHeader(tarBuf, offset, state) {
   if (state.nextPax) {
     fullPath = state.nextPax.path || fullPath
     linkname = state.nextPax.linkpath || linkname
-    if (state.nextPax.size !== undefined) size = Number(state.nextPax.size)
+    if (state.nextPax.size !== undefined) {
+      if (!/^\d+$/.test(state.nextPax.size)) {
+        throw new Error(`Tarball PAX size 非法: ${JSON.stringify(state.nextPax.size)}`)
+      }
+      size = Number(state.nextPax.size)
+    }
     state.nextPax = null
   }
   if (state.nextLongName) {

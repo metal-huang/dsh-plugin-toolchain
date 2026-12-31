@@ -45,15 +45,7 @@ function attachVersionHint(result, v) {
   return v.hint ? { ...result, hint: v.hint } : result
 }
 
-export function compatCheck({ dshCli, profile = 'web' } = {}) {
-  const cli = dshCli || process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
-  const pkg = JSON.parse(
-    readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
-  )
-  const range = (pkg.engines && pkg.engines.dsh) || null
-  const testedOn = pkg.dshTestedOn || []
-  const v = detectVersion(cli)
-  const current = parseVer(v.version)
+function resolveVerdict(versionInfo, current, range, testedOn) {
   const minStr = range
     ? String(range)
         .replace(/^>=?\s*/, '')
@@ -61,23 +53,36 @@ export function compatCheck({ dshCli, profile = 'web' } = {}) {
     : null
   const min = minStr ? parseVer(minStr) : null
   const inRange = current && min ? compareVer(current, min) >= 0 : true
-  const exactTested = !!v.version && testedOn.includes(v.version)
-  let verdict
-  if (!v.ok || !current) verdict = 'UNKNOWN'
-  else if (!inRange) verdict = 'UNSUPPORTED'
-  else if (exactTested) verdict = 'OK'
-  else verdict = 'WARN'
-  let selfTest = { ok: false }
+  const exactTested = Boolean(versionInfo.version) && testedOn.includes(versionInfo.version)
+  if (!versionInfo.ok || !current) return 'UNKNOWN'
+  if (!inRange) return 'UNSUPPORTED'
+  return exactTested ? 'OK' : 'WARN'
+}
+
+function runCompatSelfTest(cli, profile) {
   try {
     const cap = probeProfile(cli, profile)
-    selfTest = {
+    return {
       ok: cap.dumpConfig.supported,
       dumpLines: cap.dumpConfig.lines,
       schemaLines: cap.dumpSchema.lines,
     }
   } catch (e) {
-    selfTest = { ok: false, error: String((e && e.message) || e) }
+    return { ok: false, error: String((e && e.message) || e) }
   }
+}
+
+export function compatCheck({ dshCli, profile = 'web' } = {}) {
+  const cli = dshCli || process.env.DSH_CLI || (process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
+  const pkg = JSON.parse(
+    readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+  )
+  const range = pkg.engines?.dsh || null
+  const testedOn = pkg.dshTestedOn || []
+  const v = detectVersion(cli)
+  const current = parseVer(v.version)
+  const verdict = resolveVerdict(v, current, range, testedOn)
+  const selfTest = runCompatSelfTest(cli, profile)
   const ok = (verdict === 'OK' || verdict === 'WARN') && selfTest.ok
   return attachVersionHint(
     {
